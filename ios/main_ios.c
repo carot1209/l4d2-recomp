@@ -80,6 +80,8 @@ int main(int argc, char **argv) {
     int applied = rt_ios_settings_load(settings, sizeof(settings));
     // Journal fiable : la console de simctl perd la fin quand le processus meurt.
     const char *log = getenv("P2_LOG_FILE");   // relatif : au conteneur de l'app (HOME)
+    if ((!log || !*log) && !strcmp(rt_ios_current_game()->name, "l4d2"))
+        log = "Documents/game.log";
     char log_path[PATH_MAX];
     if (log && *log && *log != '/' && getenv("HOME")) {
         snprintf(log_path, sizeof(log_path), "%s/%s", getenv("HOME"), log);

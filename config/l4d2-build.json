@@ -14,5 +14,8 @@
     "left4dead2/bin/client.so": "6d129e8335a2957747e92c63a28faa72f657bfdf12f2586a6a977ce0336126d6",
     "left4dead2/bin/server.so": "781e9db62bc4c45901e88065668db1b8b8a4d5b171c525e3b9360e29a95b272a",
     "left4dead2/bin/matchmaking.so": "cd55665c9cfa479bfac46e803d6b37f9b326942bd1cad34f6de666b3cd513808"
-  }
+  },
+  "linux_bin_zip": "l4d2-linux-bin-depot554.zip",
+  "linux_bin_zip_sha256": "ef3a17c7d4fa50dd94a63f3f3489968dc2ed0175dded00ef9724ba010dfb4826",
+  "linux_bin_zip_files": 33
 }

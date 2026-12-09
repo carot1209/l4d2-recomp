@@ -1,0 +1,197 @@
+name: Build L4D2 iOS IPA (unsigned)
+
+on:
+  workflow_dispatch:
+    inputs:
+      assets_repo:
+        description: 'Private repo holding l4d2-linux-bin-depot554.zip release'
+        required: true
+        default: 'carot1209/l4d2-assets-private'
+      assets_tag:
+        description: 'Release tag in assets repo'
+        required: true
+        default: 'v1'
+      opt_level:
+        description: 'Clang optimization level (1=faster compile, 2=release)'
+        required: true
+        default: '2'
+        type: choice
+        options:
+          - '1'
+          - '2'
+
+jobs:
+  build-ios:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Xcode and iOS SDK
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Install build tools (cmake, ninja)
+        run: |
+          brew install cmake ninja
+
+      - name: Cache iOS static dependencies (SDL2, FreeType, gl4es)
+        id: cache-ios-deps
+        uses: actions/cache@v4
+        with:
+          path: deps/ios-deps/device
+          key: ios-deps-device-${{ runner.os }}-${{ hashFiles('ios/deps/**') }}
+
+      - name: Build iOS static dependencies (SDL2, FreeType, gl4es)
+        if: steps.cache-ios-deps.outputs.cache-hit != 'true'
+        run: |
+          P2_IOS_DEPS="$PWD/deps/ios-deps" ios/deps/build.sh device
+
+      - name: Cache Debian i386 system libs (libstdc++, libgcc_s)
+        id: cache-debian-libs
+        uses: actions/cache@v4
+        with:
+          path: deps/debian-i386/lib
+          key: debian-i386-gcc10-v1
+
+      - name: Download Debian i386 libstdc++.so.6 and libgcc_s.so.1
+        if: steps.cache-debian-libs.outputs.cache-hit != 'true'
+        run: |
+          python3 - <<'PY'
+          import hashlib, io, lzma, pathlib, tarfile, urllib.request
+          base = pathlib.Path('deps/debian-i386')
+          lib_dir = base / 'lib'
+          lib_dir.mkdir(parents=True, exist_ok=True)
+          specs = [
+              ('libstdc++6_10.2.1-6_i386.deb', 'ef9b1f03163ad32c8f940b9a9e417773ff3d2f08ad2044d9c28fed5b81de3b7e', 'libstdc++.so.6'),
+              ('libgcc-s1_10.2.1-6_i386.deb', '0a52edec5d626f8d9acf1998248d276760aff3950f44a308d27d4a2a488fe18d', 'libgcc_s.so.1'),
+          ]
+          urls = [
+              'https://deb.debian.org/debian/pool/main/g/gcc-10',
+              'https://snapshot.debian.org/archive/debian/20210111T024320Z/pool/main/g/gcc-10',
+          ]
+          for deb, sha, outname in specs:
+              p = base / deb
+              for u in urls:
+                  try:
+                      urllib.request.urlretrieve(f'{u}/{deb}', p)
+                      break
+                  except Exception as e:
+                      print('retry:', u, e)
+              got = hashlib.sha256(p.read_bytes()).hexdigest()
+              assert got == sha, f'{deb}: {got} != {sha}'
+              data = p.read_bytes()
+              pos = 8
+              while pos < len(data):
+                  hdr = data[pos:pos+60]
+                  name = hdr[:16].decode().strip()
+                  size = int(hdr[48:58].decode().strip())
+                  body = data[pos+60:pos+60+size]
+                  pos += 60 + size + (size & 1)
+                  if name.startswith('data.tar.xz'):
+                      with tarfile.open(fileobj=io.BytesIO(lzma.decompress(body))) as tf:
+                          for m in tf.getmembers():
+                              if m.isfile() and outname in m.name:
+                                  (lib_dir / outname).write_bytes(tf.extractfile(m).read())
+                                  print('extracted:', outname)
+                                  break
+          PY
+
+      - name: Download L4D2 Linux binaries from private release & verify SHA-256
+        env:
+          GH_TOKEN: ${{ secrets.ASSETS_TOKEN }}
+        run: |
+          mkdir -p deps/l4d2-linux
+          ZIP_NAME=$(python3 -c "import json; print(json.load(open('config/l4d2-build.json'))['linux_bin_zip'])")
+          EXPECTED=$(python3 -c "import json; print(json.load(open('config/l4d2-build.json'))['linux_bin_zip_sha256'])")
+          gh release download "${{ inputs.assets_tag }}" \
+            --repo "${{ inputs.assets_repo }}" \
+            --pattern "$ZIP_NAME" \
+            --dir deps
+          GOT=$(shasum -a 256 "deps/$ZIP_NAME" | awk '{print $1}')
+          echo "Expected: $EXPECTED"
+          echo "Got:      $GOT"
+          test "$GOT" = "$EXPECTED"
+          unzip -q "deps/$ZIP_NAME" -d deps/l4d2-linux
+          rm -f "deps/$ZIP_NAME"
+
+      - name: Write CI config/local.json
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          root = pathlib.Path.cwd()
+          cfg = {
+              "game": "l4d2",
+              "games": {
+                  "l4d2": {
+                      "linux_root": str(root / "deps/l4d2-linux"),
+                      "system_lib_dir": str(root / "deps/debian-i386/lib"),
+                      "steam_appid": 550,
+                      "language": "english",
+                      "ios_bundle_id": "local.l4d2recomp.unsigned"
+                  }
+              }
+          }
+          pathlib.Path("config/local.json").write_text(json.dumps(cfg, indent=2) + "\n")
+          PY
+
+      - name: Prepare ELF modules (gameprep + elfprep)
+        run: |
+          python3 tools/gameprep.py --game l4d2
+
+      - name: Cache lifted C sources & disassembly
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/disasm-cache
+            build/l4d2/gen
+          key: l4d2-gen-${{ hashFiles('config/l4d2-build.json', 'config/l4d2-roots.json', 'tools/lift.py', 'tools/float_lift.py', 'tools/registry.py', 'tools/peprep.py') }}
+          restore-keys: |
+            l4d2-gen-
+
+      - name: Cache compiled iOS object files
+        uses: actions/cache@v4
+        with:
+          path: build/l4d2/ios/device/obj
+          key: l4d2-obj-O${{ inputs.opt_level }}-${{ hashFiles('config/l4d2-build.json', 'config/l4d2-roots.json', 'tools/lift.py', 'tools/float_lift.py', 'tools/registry.py', 'runtime/**', 'ios/**') }}
+          restore-keys: |
+            l4d2-obj-O${{ inputs.opt_level }}-
+
+      - name: Build unsigned iOS app (ARM64, OpenGL/gl4es)
+        run: |
+          python3 tools/build_ios.py \
+            --game l4d2 \
+            --target device \
+            --opt "${{ inputs.opt_level }}" \
+            --fast-memory \
+            --no-sign \
+            --deps deps/ios-deps/device
+
+      - name: Package unsigned IPA
+        env:
+          IPA_PASSWORD: ${{ secrets.IPA_PASSWORD }}
+        run: |
+          mkdir -p dist/Payload
+          cp -R build/l4d2/ios/device/Left4Dead2.app dist/Payload/
+          (cd dist && zip -qr Left4Dead2-unsigned.ipa Payload)
+          ls -lh dist/Left4Dead2-unsigned.ipa
+          if [ -n "$IPA_PASSWORD" ]; then
+            openssl enc -aes-256-cbc -pbkdf2 -salt \
+              -in dist/Left4Dead2-unsigned.ipa \
+              -out dist/Left4Dead2-unsigned.ipa.enc \
+              -pass env:IPA_PASSWORD
+            rm -f dist/Left4Dead2-unsigned.ipa
+            echo "Encrypted IPA -> dist/Left4Dead2-unsigned.ipa.enc"
+          else
+            echo "::warning::IPA_PASSWORD secret not set; uploading unencrypted IPA with 1-day retention. Delete artifact after downloading."
+          fi
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Left4Dead2-iOS-IPA
+          path: dist/Left4Dead2-unsigned.ipa*
+          retention-days: 1

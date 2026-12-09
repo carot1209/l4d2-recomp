@@ -49,5 +49,6 @@
     <key>NSLocalNetworkUsageDescription</key><string>@NAME@ uses the local network to play with a game on another device.</string>
     <key>UIFileSharingEnabled</key><true/>
     <key>LSSupportsOpeningDocumentsInPlace</key><true/>
+    <key>GCSupportsControllerUserInteraction</key><true/>
 </dict>
 </plist>

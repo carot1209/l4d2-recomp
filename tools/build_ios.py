@@ -66,6 +66,8 @@ def main():
                          'one path per target: {"device": ..., "sim": ...}); without it, OpenGL only')
     games.add_argument(ap)
     ap.add_argument('--layout', type=Path, help='default: <build_dir>/prep/layout.json of the game (build/game, build/hl2)')
+    ap.add_argument('--no-sign', action='store_true',
+                    help='skip codesign/sign.py (for unsigned IPA builds on CI, signed later with Sideloadly)')
     ap.add_argument('--jobs', type=int, default=os.cpu_count() or 1)
     args = ap.parse_args()
     if args.release:
@@ -142,7 +144,9 @@ def main():
     settings_for_game(app / 'Settings.bundle/Root.plist', game['name'])
     app_icon(app, config, game['icon'])
     (app / 'launch.args').write_text(''.join(f'{word}\n' for word in launch_args(game, config)))
-    if args.target == 'sim':
+    if args.no_sign:
+        print(f'{app} : signature ignorée (--no-sign)')
+    elif args.target == 'sim':
         subprocess.run(['codesign', '-s', '-', '-f', str(app)], check=True)
     else:
         subprocess.run([sys.executable, str(ROOT / 'ios/signing/sign.py'), str(app)], check=True)
@@ -201,8 +205,9 @@ def app_icon(app, config, relative):
     Valve image, read from the player's copy instead of being versioned.
     Old-style files (CFBundleIconFiles of ios/Info.plist.in), no asset
     catalog. Without the file: iOS default icon."""
-    icns = Path(config.get('game_root', '')) / relative
-    if not icns.is_file():
+    game_root = config.get('game_root')
+    icns = Path(game_root) / relative if game_root else None
+    if not icns or not icns.is_file():
         print(f'icône : {icns} absent, icône par défaut')
         return
     work = app.parent / 'icon'
