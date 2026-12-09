@@ -3,9 +3,9 @@
 // system exécutent réellement la commande (un exécutable ELF Linux échoue donc
 // avec ENOEXEC, comme sur un Linux sans binfmt adapté). Les numéros de signaux
 // et les statuts wait sont traduits entre Darwin et Linux.
-// SHIMS: setenv getpid getuid getpwuid gethostname getrusage getloadavg kill wait waitpid
+// SHIMS: setenv unsetenv getpid getuid getpwuid gethostname getrusage getloadavg kill wait waitpid
 // SHIMS: geteuid getgid getegid getlogin_r
-// SHIMS: fork execvp popen pclose system _exit exit alarm uuid_generate mallinfo mount
+// SHIMS: fork execvp execlp popen pclose system _exit exit alarm uuid_generate mallinfo mount
 #include "posix.h"
 #include "modules.h"
 #include <TargetConditionals.h>
@@ -166,6 +166,14 @@ static int process_shim(CPU *c, const char *name) {
         if (setenv(k, v, 1)) { rt_finish(c, -1); return 1; }
         if (rt_environ_sync()) { rt_fail(c, RT_ENOMEM); return 1; }
         c->eax = 0;
+    } else if (!strcmp(name, "unsetenv")) {
+        uint32_t key = rt_arg32(c, 0);
+        if (!key) { rt_fail(c, RT_EINVAL); return 1; }
+        const char *k = rt_guest_cstr(c, key);
+        if (!*k || strchr(k, '=')) { rt_fail(c, RT_EINVAL); return 1; }
+        if (unsetenv(k)) { rt_finish(c, -1); return 1; }
+        if (rt_environ_sync()) { rt_fail(c, RT_ENOMEM); return 1; }
+        c->eax = 0;
     } else if (!strcmp(name, "getpid")) {
         c->eax = (uint32_t)getpid();
     } else if (!strcmp(name, "getuid")) {
@@ -255,6 +263,18 @@ static int process_shim(CPU *c, const char *name) {
         char **argv = host_argv(c, rt_arg32(c, 1));
         if (!argv) { rt_fail(c, RT_E2BIG); return 1; }
         if (exec_map_tool(file, argv)) { int error = errno; free(argv); errno = error; rt_finish(c, -1); return 1; }
+        const char *resolved = strchr(file, '/') ? rt_read_path(file) : file;
+        if (resolved) execvp(resolved, argv);
+        int error = errno; free(argv); errno = error;
+        rt_finish(c, -1);
+    } else if (!strcmp(name, "execlp")) {
+        const char *file = rt_guest_cstr(c, rt_arg32(c, 0));
+        size_t count = 0;
+        while (count < 4096 && rt_arg32(c, (unsigned)(count + 1))) ++count;
+        if (count >= 4096) { rt_fail(c, RT_E2BIG); return 1; }
+        char **argv = calloc(count + 1, sizeof(*argv));
+        if (!argv) { rt_fail(c, RT_ENOMEM); return 1; }
+        for (size_t i = 0; i < count; ++i) argv[i] = (char *)rt_guest_cstr(c, rt_arg32(c, (unsigned)(i + 1)));
         const char *resolved = strchr(file, '/') ? rt_read_path(file) : file;
         if (resolved) execvp(resolved, argv);
         int error = errno; free(argv); errno = error;

@@ -37,7 +37,7 @@
 // SHIMS: SteamGameServer_Shutdown SteamGameServer_RunCallbacks SteamGameServer_GetHSteamPipe
 // SHIMS: SteamGameServer_GetHSteamUser SteamGameServer_GetIPCCallCount
 // SHIMS: SteamInternal_SteamAPI_Init SteamInternal_GameServer_Init_V2 SteamAPI_SetBreakpadAppID
-// SHIMS: SteamAPI_Init SteamAPI_IsSteamRunning
+// SHIMS: SteamAPI_Init SteamAPI_IsSteamRunning SteamAPI_ReleaseCurrentThreadMemory
 
 #define KIND_INTERFACE 0x5354494du   // 'STIM'
 #define OPAQUE_SLOTS 32u             // interfaces absentes du SDK 1.53a (GameCoordinator...)
@@ -888,6 +888,8 @@ static int steam_shim(CPU *c, const char *name) {
         c->eax = ok;
     } else if (!strcmp(name, "SteamAPI_IsSteamRunning")) {
         c->eax = FLAT(bool (*)(void), "SteamAPI_IsSteamRunning")();
+    } else if (!strcmp(name, "SteamAPI_ReleaseCurrentThreadMemory")) {
+        // No-op : libération de tampon interne thread-local dans le SDK Steam.
     } else if (!strcmp(name, "SteamAPI_Shutdown")) {
         FLAT(void (*)(void), "SteamAPI_Shutdown")();
     } else if (!strcmp(name, "SteamAPI_RestartAppIfNecessary")) {

@@ -17,7 +17,7 @@
 // SHIMS: exp exp2 expf floor floorf fmod fmodf frexp ldexp log log10 log10f logf modf
 // SHIMS: pow powf __pow_finite __powf_finite sin sinf sinh sinhf sincos sincosf sqrtf tan tanf tanh tanhf trunc
 // SHIMS: __acos_finite __acosf_finite __asin_finite __asinf_finite __atan2_finite __atan2f_finite
-// SHIMS: __exp_finite __expf_finite __log10_finite __log_finite __logf_finite frexpl
+// SHIMS: __exp_finite __expf_finite __log10_finite __log10f_finite __log_finite __logf_finite frexpl
 #include "rt.h"
 #include <errno.h>
 #include <math.h>
@@ -48,7 +48,7 @@ static const struct { const char *name; unary_d fd; unary_f ff; int flags; } una
     {"__acos_finite", acos, 0, NOERR}, {"__acosf_finite", 0, acosf, NOERR},
     {"__asin_finite", asin, 0, NOERR}, {"__asinf_finite", 0, asinf, NOERR},
     {"__exp_finite", exp, 0, NOERR}, {"__expf_finite", 0, expf, NOERR},
-    {"__log10_finite", log10, 0, NOERR}, {"__log_finite", log, 0, NOERR}, {"__logf_finite", 0, logf, NOERR},
+    {"__log10_finite", log10, 0, NOERR}, {"__log10f_finite", 0, log10f, NOERR}, {"__log_finite", log, 0, NOERR}, {"__logf_finite", 0, logf, NOERR},
 };
 
 static void run_unary(CPU *c, size_t i) {

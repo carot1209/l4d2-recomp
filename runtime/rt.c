@@ -10,6 +10,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/mman.h>
+#ifdef __APPLE__
+#include <mach/vm_statistics.h>
+#endif
 #include <unistd.h>
 
 uint8_t *M;
@@ -92,7 +95,13 @@ int rt_init(void) {
     if (M) return -1;
     install_fault_handlers();
     void *p = mmap(NULL, (size_t)(address_space + guard_size), PROT_NONE,
-                   MAP_PRIVATE | MAP_ANON, -1, 0);
+                   MAP_PRIVATE | MAP_ANON,
+#ifdef __APPLE__
+                   VM_MAKE_TAG(240),
+#else
+                   -1,
+#endif
+                   0);
     if (p == MAP_FAILED) { perror("guest address space"); return -1; }
     M = p;
     // RT_RETURN_SENTINEL is the return address of every outermost guest
@@ -140,8 +149,10 @@ int rt_load_segment(const char *directory, const char *name, uint32_t offset,
 
 __attribute__((noreturn)) void rt_trap(CPU *c, uint32_t pc, const char *why) {
     fflush(NULL);
-    fprintf(stderr, "guest trap at %#x (esp=%#x): %s\n", pc, c->esp, why);
+    uint32_t ret = (M && c && c->esp >= 4096 && c->esp <= UINT32_C(0xfffffffc)) ? R32(c->esp) : 0;
+    fprintf(stderr, "guest trap at %#x (esp=%#x ret=%#x): %s\n", pc, c->esp, ret, why);
     guest_backtrace();
+    fflush(stderr);
     abort();
 }
 

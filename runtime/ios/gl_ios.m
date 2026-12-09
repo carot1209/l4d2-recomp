@@ -10,6 +10,7 @@
 #include <SDL_syswm.h>
 #include <dlfcn.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -677,8 +678,34 @@ static size_t texel_bytes(GLenum format, GLenum type) {
     default: return 0;
     }
 }
+static _Atomic uint64_t gl_tex_bytes, gl_comp_tex_bytes, gl_buf_bytes;
+void rt_ios_gl_mem_stats(uint64_t *tex, uint64_t *comp_tex, uint64_t *buf) {
+    if (tex) *tex = atomic_load_explicit(&gl_tex_bytes, memory_order_relaxed);
+    if (comp_tex) *comp_tex = atomic_load_explicit(&gl_comp_tex_bytes, memory_order_relaxed);
+    if (buf) *buf = atomic_load_explicit(&gl_buf_bytes, memory_order_relaxed);
+}
+static void (*g4_comp_tex_image_2d_plain)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLint, GLsizei, const void *);
+static void (*g4_buffer_data_plain)(GLenum, GLsizeiptr, const void *, GLenum);
+static void comp_tex_image_2d(GLenum t, GLint l, GLenum i, GLsizei w, GLsizei h, GLint b, GLsizei n, const void *d) {
+    if (!g4_comp_tex_image_2d_plain) {
+        void *tr = traced("glCompressedTexImage2D");
+        g4_comp_tex_image_2d_plain = tr ? tr : gl4es_GetProcAddress("glCompressedTexImage2D");
+    }
+    if (n > 0) atomic_fetch_add_explicit(&gl_comp_tex_bytes, (uint64_t)n, memory_order_relaxed);
+    g4_comp_tex_image_2d_plain(t, l, i, w, h, b, n, d);
+}
+static void buffer_data(GLenum t, GLsizeiptr s, const void *d, GLenum u) {
+    if (!g4_buffer_data_plain) g4_buffer_data_plain = gl4es_GetProcAddress("glBufferData");
+    if (s > 0) atomic_fetch_add_explicit(&gl_buf_bytes, (uint64_t)s, memory_order_relaxed);
+    g4_buffer_data_plain(t, s, d, u);
+}
+
 static void tex_image_2d(GLenum t, GLint l, GLint i, GLsizei w, GLsizei h, GLint b, GLenum f, GLenum ty, const void *d) {
     narrow_init();
+    if (w > 0 && h > 0) {
+        size_t bpp = texel_bytes(f, ty);
+        atomic_fetch_add_explicit(&gl_tex_bytes, (uint64_t)w * (uint64_t)h * (bpp ? (uint64_t)bpp : 4u), memory_order_relaxed);
+    }
     rt_ios_srgb_tex_image(t, l, i);
     int n = channels(f);
     // Cible de rendu créée sans données : OpenGL de bureau (Mac) la donne à
@@ -742,6 +769,8 @@ void *rt_host_gl_symbol(void *library, const char *name) {
         {"glBindTexture", (void *)bind_texture}, {"glBindTextureEXT", (void *)bind_texture},
         {"glTexImage3D", (void *)tex_image_3d}, {"glTexImage3DEXT", (void *)tex_image_3d},
         {"glTexImage2D", (void *)tex_image_2d}, {"glTexSubImage2D", (void *)tex_sub_image_2d},
+        {"glCompressedTexImage2D", (void *)comp_tex_image_2d}, {"glCompressedTexImage2DARB", (void *)comp_tex_image_2d},
+        {"glBufferData", (void *)buffer_data}, {"glBufferDataARB", (void *)buffer_data},
         {"glTexSubImage3D", (void *)tex_sub_image_3d}, {"glTexSubImage3DEXT", (void *)tex_sub_image_3d},
         {"glCheckFramebufferStatusEXT", (void *)check_framebuffer_status},
     };
@@ -893,7 +922,8 @@ void rt_ios_gl_swap_window(SDL_Window *window) {
     {
         static CFTimeInterval last_mem;
         CFTimeInterval now = CACurrentMediaTime();
-        if (now - last_mem >= 5.0) { last_mem = now; rt_ios_log_memory("frame"); }
+        double interval = rt_ios_memory_high() ? 0.5 : 5.0;
+        if (now - last_mem >= interval) { last_mem = now; rt_ios_log_memory("frame"); }
     }
     rt_ios_draws_frame_end();
     gl4es_pre_swap();

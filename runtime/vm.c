@@ -4,6 +4,12 @@
 #include <sys/mman.h>
 #include <stdio.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach/vm_statistics.h>
+#define RT_ANON_FD VM_MAKE_TAG(240)
+#else
+#define RT_ANON_FD (-1)
+#endif
 
 uint8_t rt_vm_permissions[(RT_VM_END - RT_VM_BEGIN) / 4096] __attribute__((aligned(64)));
 typedef struct Mapping { uint32_t address, size; int anonymous; struct Mapping *next; } Mapping;
@@ -33,7 +39,7 @@ static int update_host_permissions(uint32_t address, uint32_t size, int discard_
             for (uint64_t p = base; p < base + host_page; p += 4096)
                 any_mapping |= rt_vm_permissions[(p - RT_VM_BEGIN) >> 12] & 8;
             if (!any_mapping) {
-                if (mmap(M + base, (size_t)host_page, PROT_NONE, MAP_FIXED | MAP_PRIVATE | MAP_ANON, -1, 0) == MAP_FAILED) return -1;
+                if (mmap(M + base, (size_t)host_page, PROT_NONE, MAP_FIXED | MAP_PRIVATE | MAP_ANON, RT_ANON_FD, 0) == MAP_FAILED) return -1;
                 continue;
             }
         }
@@ -66,7 +72,7 @@ uint32_t rt_mmap(CPU *c, uint32_t hint, uint32_t length, int protection, uint32_
     Mapping *m = calloc(1, sizeof(*m));
     if (!m) { errno = ENOMEM; return UINT32_MAX; }
     int native_flags = MAP_FIXED | ((flags & 1) ? MAP_SHARED : MAP_PRIVATE);
-    if (flags & 0x20) { native_flags |= MAP_ANON; fd = -1; offset = 0; }
+    if (flags & 0x20) { native_flags |= MAP_ANON; fd = RT_ANON_FD; offset = 0; }
     int native_protection = (int)page_flags(protection) & 3;
     if (mmap(M + address, size, native_protection, native_flags, fd, (off_t)offset) == MAP_FAILED) { free(m); return UINT32_MAX; }
     m->address = address; m->size = align_up(length, 4096); m->anonymous = (flags & 0x20) != 0;
