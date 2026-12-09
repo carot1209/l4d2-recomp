@@ -17,6 +17,7 @@
 //   de breakpad par-dessus ceux du runtime.
 #include "steam.h"
 #include "modules.h"
+#include <TargetConditionals.h>
 #include <ctype.h>
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -509,6 +510,17 @@ static int method_shim(CPU *c, const char *name) {
     if (iface < 0) return 0;
     const SteamMethodInfo *m = find_method(name);
     if ((!m || !m->fn) && virtual_bridge(c, name, table, iface)) return 1;
+#if TARGET_OS_IPHONE
+    if (!m && (!strncmp(name, "STEAMTIMELINE_INTERFACE_", 24) ||
+               !strncmp(name, "STEAMREMOTEPLAY_INTERFACE_", 26) ||
+               !strncmp(name, "SteamGameCoordinator", 20) ||
+               !strncmp(name, "SteamGameStats", 14))) {
+        fprintf(stderr, "[steam-stub] ignored %s\n", name);
+        c->eax = 0;
+        c->edx = 0;
+        return 1;
+    }
+#endif
     if (!m) fail(c, "Steam: %s has no flat function in SDK 1.53a%s", name, "");
     if (!m->fn) {
         snprintf(message, sizeof(message), "Steam: %s (vtable slot %u) is not bridged: %s", name, m->slot, m->why);
