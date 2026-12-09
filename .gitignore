@@ -1,5 +1,17 @@
 build/
+gen/
+lifted/
 *.o
 __pycache__/
 config/local.json
 deps/
+
+# Binary và dữ liệu Valve
+game/
+depots/
+*.so
+*.vpk
+*.bsp
+*.nav
+*.wav
+

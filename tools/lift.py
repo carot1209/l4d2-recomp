@@ -1921,7 +1921,22 @@ def generate_sharded(layout, specs, whole_game, objdump, disasm_cache, out_dir, 
     """
     import gc
     import multiprocessing
+    import threading
     import time
+
+    class _SerialPool:
+        def __init__(self, *_a, **_kw): pass
+        def __enter__(self): return self
+        def __exit__(self, *_a): return False
+        def imap_unordered(self, fn, items): return map(fn, items)
+
+    class _SerialContext:
+        Pool = _SerialPool
+        @staticmethod
+        def RawArray(_t, size): return bytearray(size)
+        @staticmethod
+        def Lock(): return threading.Lock()
+
     started = time.time()
     selected = [(name, resolve_export(layout, name)) for name in specs]
     imports = import_map(layout)
@@ -1930,7 +1945,7 @@ def generate_sharded(layout, specs, whole_game, objdump, disasm_cache, out_dir, 
     if whole_game:
         for module in layout['modules']:
             roots.update(module_roots(module))
-    context = multiprocessing.get_context('fork')
+    context = multiprocessing.get_context('fork') if hasattr(os, 'fork') else _SerialContext()
     insns = LazyInsns(layout, objdump, disasm_cache)
     if disasm_cache is not None:
         for module in layout['modules']:   # image digests once here, inherited by the workers

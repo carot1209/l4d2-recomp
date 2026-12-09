@@ -1,0 +1,18 @@
+{
+  "app_id": 550,
+  "linux_depot_id": 554,
+  "windows_buildid": 26770911,
+  "key_sha256": {
+    "hl2_linux": "767b8b072724fafe1f08755152d85af595eb8c1dbe0d7302cd9ce7acc070c7b7",
+    "bin/engine.so": "4b6d9cb1adf7ab6dad625463bf0072872a34d7a9eee3e8198dc54f78f10398ee",
+    "bin/libtier0.so": "8e95b22901ba969a5c62c640882d194ec035bafdc3b108f868af58f626dc6d79",
+    "bin/libvstdlib.so": "3b84e21035f6b0a9a1aa4264cf0231b18c2983485854f844a3643f5754ae5f85",
+    "bin/libsteam_api.so": "43fc556d8255dd17f15d7ce266c7c7bee3075499fdec350af5ed32b9b7cda0ed",
+    "bin/libtogl.so": "9065b3ef33b79f1e0223f952ce1cd6dd59c106ccdc5d43db679c410526a2cb6a",
+    "bin/shaderapidx9.so": "e23a0b832605df1c2df028d75b009e4c18113aabcb227d2d3ec7cd8e66165fde",
+    "bin/shaderapivk.so": "7fb4cf029e611fa0b7dac132b368025d8fc1744bf4b3ecd3fa2ca90046991f3d",
+    "left4dead2/bin/client.so": "6d129e8335a2957747e92c63a28faa72f657bfdf12f2586a6a977ce0336126d6",
+    "left4dead2/bin/server.so": "781e9db62bc4c45901e88065668db1b8b8a4d5b171c525e3b9360e29a95b272a",
+    "left4dead2/bin/matchmaking.so": "cd55665c9cfa479bfac46e803d6b37f9b326942bd1cad34f6de666b3cd513808"
+  }
+}

@@ -1,0 +1,162 @@
+[
+  {
+    "module": "libtier0.so",
+    "base": "0x10000000",
+    "size": 221120
+  },
+  {
+    "module": "libvstdlib.so",
+    "base": "0x11000000",
+    "size": 1002560
+  },
+  {
+    "module": "libsteam_api.so",
+    "base": "0x12000000",
+    "size": 377312
+  },
+  {
+    "module": "libtogl.so",
+    "base": "0x12100000",
+    "size": 5242464
+  },
+  {
+    "module": "datacache.so",
+    "base": "0x12600000",
+    "size": 607808
+  },
+  {
+    "module": "engine.so",
+    "base": "0x12700000",
+    "size": 13103780
+  },
+  {
+    "module": "filesystem_stdio.so",
+    "base": "0x13400000",
+    "size": 697408
+  },
+  {
+    "module": "gameui.so",
+    "base": "0x13500000",
+    "size": 3904896
+  },
+  {
+    "module": "inputsystem.so",
+    "base": "0x13900000",
+    "size": 196256
+  },
+  {
+    "module": "launcher.so",
+    "base": "0x13a00000",
+    "size": 307904
+  },
+  {
+    "module": "libmiles.so",
+    "base": "0x13b00000",
+    "size": 513952
+  },
+  {
+    "module": "materialsystem.so",
+    "base": "0x13c00000",
+    "size": 1457792
+  },
+  {
+    "module": "scenefilecache.so",
+    "base": "0x13e00000",
+    "size": 121440
+  },
+  {
+    "module": "serverbrowser.so",
+    "base": "0x13f00000",
+    "size": 1920320
+  },
+  {
+    "module": "shaderapidx9.so",
+    "base": "0x14100000",
+    "size": 1111776
+  },
+  {
+    "module": "shaderapivk.so",
+    "base": "0x14300000",
+    "size": 1054496
+  },
+  {
+    "module": "soundemittersystem.so",
+    "base": "0x14500000",
+    "size": 307744
+  },
+  {
+    "module": "stdshader_dx9.so",
+    "base": "0x14600000",
+    "size": 1165184
+  },
+  {
+    "module": "studiorender.so",
+    "base": "0x14800000",
+    "size": 4792768
+  },
+  {
+    "module": "valve_avi.so",
+    "base": "0x14d00000",
+    "size": 422176
+  },
+  {
+    "module": "vaudio_miles.so",
+    "base": "0x14e00000",
+    "size": 125696
+  },
+  {
+    "module": "vaudio_speex.so",
+    "base": "0x14f00000",
+    "size": 122928
+  },
+  {
+    "module": "vgui2.so",
+    "base": "0x15000000",
+    "size": 458976
+  },
+  {
+    "module": "vguimatsurface.so",
+    "base": "0x15100000",
+    "size": 2016864
+  },
+  {
+    "module": "vphysics.so",
+    "base": "0x15300000",
+    "size": 2705984
+  },
+  {
+    "module": "vscript.so",
+    "base": "0x15600000",
+    "size": 715712
+  },
+  {
+    "module": "client.so",
+    "base": "0x15700000",
+    "size": 16767296
+  },
+  {
+    "module": "matchmaking.so",
+    "base": "0x16700000",
+    "size": 1127264
+  },
+  {
+    "module": "server.so",
+    "base": "0x16900000",
+    "size": 17090912
+  },
+  {
+    "module": "libgcc_s.so.1",
+    "base": "0x17a00000",
+    "size": 123464
+  },
+  {
+    "module": "libstdc++.so.6",
+    "base": "0x17b00000",
+    "size": 1877432
+  },
+  {
+    "module": "hl2_linux",
+    "base": "0x0",
+    "size": 134520876
+  }
+]

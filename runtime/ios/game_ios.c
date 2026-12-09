@@ -29,6 +29,9 @@ static const rt_ios_game games[] = {
     // portail, que le pistolet double de Portal 1 utilise aussi. Tapes au dos :
     // le tir du portail, comme Portal 2.
     {"portal1", "portal", "portal-userdata", "400", 1, RT_IOS_LAYOUT_PORTAL2, "VEngineCvar004", 10},
+    // Left 4 Dead 2: VEngineCvar007 (same ICvar layout as Portal 2, base 13),
+    // automatic weapons so back taps off and HL2 shooter layout as initial base.
+    {"l4d2", "left4dead2", "l4d2-userdata", "550", 0, RT_IOS_LAYOUT_HL2, "VEngineCvar007", 13},
 };
 
 const rt_ios_game *rt_ios_game_named(const char *name) {

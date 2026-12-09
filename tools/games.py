@@ -160,6 +160,42 @@ GAMES = {
         ios_app='PortalStoriesMel.app',
         ios_data=('bin', 'platform', 'portal2', 'portal2_dlc2', 'portal_stories'),
     ),
+    # Left 4 Dead 2 (Steam app 550, Linux depot 554): non-PIE hl2_linux,
+    # dynamic libstdc++/libgcc_s (like Portal Stories: Mel), both ToGL
+    # (shaderapidx9.so) and Vulkan/DXVK-native (shaderapivk.so).
+    'l4d2': dict(
+        program='hl2_linux',
+        lib_dirs=('bin', 'left4dead2/bin'),
+        system_libs=('libstdc++.so.6', 'libgcc_s.so.1'),
+        mod='left4dead2',
+        excluded=_COMMON_EXCLUDED | {
+            # Dedicated server variants (*_srv.so)
+            'datacache_srv.so', 'dedicated_srv.so', 'engine_srv.so', 'libtier0_srv.so',
+            'libvstdlib_srv.so', 'materialsystem_srv.so', 'scenefilecache_srv.so',
+            'shaderapiempty_srv.so', 'soundemittersystem_srv.so', 'studiorender_srv.so',
+            'unitlib_srv.so', 'vphysics_srv.so', 'vscript_srv.so',
+            # Unused / host-provided / server-auth / tool libraries
+            'libcef.so', 'chromehtml.so', 'libfreetype2.so', 'libsteamvalidateuseridtickets.so',
+            'bugreporter_filequeue.so', 'bugreporter_public.so', 'unitlib.so', 'shaderapiempty.so',
+        },
+        roots='config/l4d2-roots.json',
+        steam_appid=550,
+        depot_id=554,
+        app_name='Left 4 Dead 2 Natif',
+        log_name='Left4Dead2Natif.log',
+        bundle_id='local.l4d2recomp',
+        icon='left4dead2/resource/game.icns',
+        renderer=None,
+        build_dir='build/l4d2',
+        binary='build/l4d2/l4d2-native',
+        executable='l4d2-native',
+        ios_dir='build/l4d2/ios',
+        ios=True,
+        ios_name='Left 4 Dead 2',
+        ios_executable='l4d2',
+        ios_app='Left4Dead2.app',
+        ios_data=('platform', 'update', 'left4dead2', 'left4dead2_dlc1', 'left4dead2_dlc2', 'left4dead2_dlc3'),
+    ),
 }
 
 
