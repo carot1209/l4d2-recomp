@@ -102,7 +102,8 @@ def main():
                      f'-I{deps}/include', f'-I{deps}/include/SDL2', f'-I{deps}/include/gl4es',
                      f'-I{deps}/include/freetype2', '-DGL_SILENCE_DEPRECATION', '-DGLES_SILENCE_DEPRECATION',
                      '-DOPENAL_DEPRECATED=', '-DAL_SILENCE_DEPRECATION']
-    generated_flags = [*base, f'-O{args.opt}', '-gline-tables-only', *build_game.GENERATED_TUNING, *build_game.WARNINGS, *memory, '-Iruntime']
+    tuning = build_game.GENERATED_TUNING if int(args.opt) >= 2 else []
+    generated_flags = [*base, f'-O{args.opt}', '-gline-tables-only', *tuning, *build_game.WARNINGS, *memory, '-Iruntime']
     sources = build_dir / 'gen/src'
     # runtime/d3d9.c : symboles de libd3d9metal.a liés, pas de dlopen ;
     # runtime/ios/metal_ios.m s'en sert pour savoir si Metal est disponible.

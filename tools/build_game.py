@@ -13,7 +13,7 @@ Generated code is AOT C, with traps for instructions/imports not yet ported.
 from build/game, Half-Life 2 build/hl2/hl2-native from build/hl2.
 """
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import json
 import os
@@ -235,13 +235,17 @@ def compile_units(units, cache, jobs, compiler_identity):
 
     seconds, failures = 0.0, []
     started = time.time()
-    step = max(1, len(planned) // 10)   # une ligne par dixième, comme « lifted » (lue par l'installeur)
+    step = 10
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        for done, (source, error, elapsed) in enumerate(pool.map(run, planned), 1):
+        futures = [pool.submit(run, item) for item in planned]
+        for done, fut in enumerate(as_completed(futures), 1):
+            source, error, elapsed = fut.result()
             seconds += elapsed
             if error:
                 failures.append(f'{source}:\n{error[:4000]}')
-            if len(planned) >= 20 and (done % step == 0 or done == len(planned)):
+            if elapsed >= 60:
+                print(f'    slow unit: {Path(source).name} ({elapsed:.0f} s)', flush=True)
+            if done % step == 0 or done == len(planned):
                 print(f'  compiled {done}/{len(planned)} files, {time.time() - started:.0f} s', flush=True)
     if failures:
         raise SystemExit('compilation failed:\n' + '\n'.join(failures[:5]))

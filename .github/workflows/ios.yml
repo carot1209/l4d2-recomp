@@ -170,6 +170,7 @@ jobs:
             --opt "${{ inputs.opt_level }}" \
             --fast-memory \
             --no-sign \
+            --jobs 2 \
             --deps deps/ios-deps/device
 
       - name: Package unsigned IPA
