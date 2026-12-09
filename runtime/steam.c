@@ -511,10 +511,7 @@ static int method_shim(CPU *c, const char *name) {
     const SteamMethodInfo *m = find_method(name);
     if ((!m || !m->fn) && virtual_bridge(c, name, table, iface)) return 1;
 #if TARGET_OS_IPHONE
-    if (!m && (!strncmp(name, "STEAMTIMELINE_INTERFACE_", 24) ||
-               !strncmp(name, "STEAMREMOTEPLAY_INTERFACE_", 26) ||
-               !strncmp(name, "SteamGameCoordinator", 20) ||
-               !strncmp(name, "SteamGameStats", 14))) {
+    if (!m) {
         fprintf(stderr, "[steam-stub] ignored %s\n", name);
         c->eax = 0;
         c->edx = 0;
