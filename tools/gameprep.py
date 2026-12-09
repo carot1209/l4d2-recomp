@@ -37,9 +37,12 @@ def plan(config, tool=None):
         excluded |= {'client.so', 'server.so', 'launcher.so', 'matchmaking.so', 'puzzlemaker_dll.so'}
         excluded -= {'bsppack.so', 'vrad_dll.so', 'vvis_dll.so'}
     paths = [p for p in paths if p.name not in excluded]
-    order = ['libtier0.so', 'libvstdlib.so', 'libsteam_api.so', 'libtogl.so']
+    order = ['libtier0.so', 'libvstdlib.so', 'libsteam_api.so', 'libtogl.so', 'libgcc_s.so.1', 'libstdc++.so.6']
     by_name = {p.name: p for p in paths}
-    paths = [by_name.pop(name) for name in order if name in by_name] + sorted(by_name.values())
+    def _rel_key(p):
+        try: return (0, p.relative_to(root).as_posix())
+        except ValueError: return (1, p.name)
+    paths = [by_name.pop(name) for name in order if name in by_name] + sorted(by_name.values(), key=_rel_key)
     result = []
     # vbsp_linux is ET_EXEC and occupies 0x08048000..0x1075e324. Shared
     # libraries must start above it; the game retains its original addresses.
