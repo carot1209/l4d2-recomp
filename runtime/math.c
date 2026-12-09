@@ -15,14 +15,17 @@
 // SHIMS: acos acosf asin asinf atan atanf atan2 atan2f cbrtf ceil ceilf cos cosf cosh coshf
 // SHIMS: sqrt exp2f fmaxf fminf
 // SHIMS: exp exp2 expf floor floorf fmod fmodf frexp ldexp log log10 log10f logf modf
-// SHIMS: pow powf __pow_finite sin sinf sinh sinhf sincos sincosf sqrtf tan tanf tanh tanhf trunc
+// SHIMS: pow powf __pow_finite __powf_finite sin sinf sinh sinhf sincos sincosf sqrtf tan tanf tanh tanhf trunc
+// SHIMS: __acos_finite __acosf_finite __asin_finite __asinf_finite __atan2_finite __atan2f_finite
+// SHIMS: __exp_finite __expf_finite __log10_finite __log_finite __logf_finite frexpl
 #include "rt.h"
 #include <errno.h>
 #include <math.h>
 
 
-enum { UFLOW = 1 };
+enum { UFLOW = 1, NOERR = 2 };
 static void check(CPU *c, double result, double x, double y, int arity, int flags) {
+    if (flags & NOERR) return;
     int nan_in = isnan(x) || (arity > 1 && isnan(y));
     int finite_in = isfinite(x) && (arity < 2 || isfinite(y));
     if (isnan(result) && !nan_in) rt_set_errno(c, EDOM);
@@ -42,6 +45,10 @@ static const struct { const char *name; unary_d fd; unary_f ff; int flags; } una
     {"sin", sin, 0, 0}, {"sinf", 0, sinf, 0}, {"sinh", sinh, 0, 0}, {"sinhf", 0, sinhf, 0},
     {"sqrtf", 0, sqrtf, 0}, {"sqrt", sqrt, 0, 0}, {"exp2f", 0, exp2f, UFLOW}, {"tan", tan, 0, 0}, {"tanf", 0, tanf, 0},
     {"tanh", tanh, 0, 0}, {"tanhf", 0, tanhf, 0}, {"trunc", trunc, 0, 0},
+    {"__acos_finite", acos, 0, NOERR}, {"__acosf_finite", 0, acosf, NOERR},
+    {"__asin_finite", asin, 0, NOERR}, {"__asinf_finite", 0, asinf, NOERR},
+    {"__exp_finite", exp, 0, NOERR}, {"__expf_finite", 0, expf, NOERR},
+    {"__log10_finite", log10, 0, NOERR}, {"__log_finite", log, 0, NOERR}, {"__logf_finite", 0, logf, NOERR},
 };
 
 static void run_unary(CPU *c, size_t i) {
@@ -68,6 +75,14 @@ static int rt_math_shim(CPU *c, const char *name) {
     else if (!strcmp(name, "pow")) { x = rt_arg_f64(c, 0); y = rt_arg_f64(c, 8); result = pow(x, y); check(c, result, x, y, 2, UFLOW); }
     else if (!strcmp(name, "powf")) { x = rt_arg_f32(c, 0); y = rt_arg_f32(c, 4); result = powf((float)x, (float)y); check(c, result, x, y, 2, UFLOW); }
     else if (!strcmp(name, "__pow_finite")) result = pow(rt_arg_f64(c, 0), rt_arg_f64(c, 8));
+    else if (!strcmp(name, "__powf_finite")) result = powf(rt_arg_f32(c, 0), rt_arg_f32(c, 4));
+    else if (!strcmp(name, "__atan2_finite")) result = atan2(rt_arg_f64(c, 0), rt_arg_f64(c, 8));
+    else if (!strcmp(name, "__atan2f_finite")) result = atan2f(rt_arg_f32(c, 0), rt_arg_f32(c, 4));
+    else if (!strcmp(name, "frexpl")) {
+        x = rt_load_extended(c->esp + 4); uint32_t out = rt_arg32(c, 3);
+        int exponent = 0; result = frexp(x, &exponent);
+        W32(out, (uint32_t)exponent);
+    }
     else if (!strcmp(name, "fmaxf")) result = fmaxf(rt_arg_f32(c, 0), rt_arg_f32(c, 4));   // sans errno
     else if (!strcmp(name, "fminf")) result = fminf(rt_arg_f32(c, 0), rt_arg_f32(c, 4));
     else if (!strcmp(name, "ldexp")) {

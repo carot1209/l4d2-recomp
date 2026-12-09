@@ -890,6 +890,11 @@ void rt_ios_gl_swap_window(SDL_Window *window) {
     // lifecycle_ios.m) : aucun appel GL, pas même un vidage : iOS tuerait l'app.
     if (rt_ios_app_state() == 2) return;
     ++rt_ios_frames;
+    {
+        static CFTimeInterval last_mem;
+        CFTimeInterval now = CACurrentMediaTime();
+        if (now - last_mem >= 5.0) { last_mem = now; rt_ios_log_memory("frame"); }
+    }
     rt_ios_draws_frame_end();
     gl4es_pre_swap();
     probe_frame();

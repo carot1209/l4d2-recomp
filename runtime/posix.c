@@ -10,6 +10,7 @@
 // SHIMS: pathconf faccessat futimes utimes flock __xmknod setvbuf ungetc getwc ungetwc
 // SHIMS: putwc putchar writev ioctl fcntl fcntl64
 // SHIMS: __assert_fail ctermid isatty setbuf freopen64 shm_open
+// SHIMS: fchmod fchmodat truncate64 utimensat sendfile64 get_nprocs
 #include "posix.h"
 int rt_trace_files(const char *path);   // libc.c
 #include "modules.h"
@@ -337,6 +338,67 @@ static int posix_shim(CPU *c, const char *name) {
         finish(c, result);
     } else if (!strcmp(name, "chmod")) {
         finish(c, copy_up(string(c, arg(c, 0)), a) ? -1 : chmod(a, (mode_t)arg(c, 1)));
+    } else if (!strcmp(name, "fchmod")) {
+        finish(c, fchmod((int32_t)arg(c, 0), (mode_t)arg(c, 1)));
+    } else if (!strcmp(name, "fchmodat")) {
+        int dirfd = (int32_t)arg(c, 0); const char *path = string(c, arg(c, 1));
+        mode_t mode = (mode_t)arg(c, 2); uint32_t flags = arg(c, 3);
+        if (flags & ~0x100u) { fail(c, 22); return 1; }
+        int native = flags & 0x100 ? AT_SYMLINK_NOFOLLOW : 0;
+        int result;
+        if (dirfd == -100 || path[0] == '/') result = copy_up(path, a) ? -1 : fchmodat(AT_FDCWD, a, mode, native);
+        else result = fchmodat(dirfd, path, mode, native);
+        finish(c, result);
+    } else if (!strcmp(name, "truncate64")) {
+        int64_t len = (int64_t)((uint64_t)arg(c, 1) | ((uint64_t)arg(c, 2) << 32));
+        finish(c, copy_up(string(c, arg(c, 0)), a) ? -1 : truncate(a, (off_t)len));
+    } else if (!strcmp(name, "utimensat")) {
+        int dirfd = (int32_t)arg(c, 0); const char *path = string(c, arg(c, 1));
+        uint32_t times = arg(c, 2), flags = arg(c, 3);
+        if (flags & ~0x100u) { fail(c, 22); return 1; }
+        struct timespec ts[2], *pointer = NULL;
+        if (times) {
+            rt_span(c, times, 16);
+            for (int i = 0; i < 2; ++i) {
+                ts[i].tv_sec = (int32_t)R32(times + 8 * i);
+                int32_t nsec = (int32_t)R32(times + 8 * i + 4);
+                ts[i].tv_nsec = nsec == 0x3fffffff ? UTIME_NOW : nsec == 0x3ffffffe ? UTIME_OMIT : nsec;
+            }
+            pointer = ts;
+        }
+        int native = flags & 0x100 ? AT_SYMLINK_NOFOLLOW : 0;
+        int result;
+        if (dirfd == -100 || path[0] == '/') result = copy_up(path, a) ? -1 : utimensat(AT_FDCWD, a, pointer, native);
+        else result = utimensat(dirfd, path, pointer, native);
+        finish(c, result);
+    } else if (!strcmp(name, "sendfile64")) {
+        int out_fd = (int32_t)arg(c, 0), in_fd = (int32_t)arg(c, 1);
+        uint32_t off_ptr = arg(c, 2), count = arg(c, 3);
+        int64_t off = 0;
+        if (off_ptr) { rt_write_span(c, off_ptr, 8); memcpy(&off, GPTR(off_ptr), 8); }
+        uint8_t block[65536];
+        size_t total = 0;
+        int failed = 0;
+        while (total < count) {
+            size_t want = count - total; if (want > sizeof(block)) want = sizeof(block);
+            ssize_t got = off_ptr ? pread(in_fd, block, want, (off_t)off) : read(in_fd, block, want);
+            if (got < 0) { failed = 1; break; }
+            if (got == 0) break;
+            ssize_t done = 0;
+            while (done < got) {
+                ssize_t wrote = write(out_fd, block + done, (size_t)(got - done));
+                if (wrote < 0) { failed = 1; break; }
+                done += wrote;
+            }
+            total += (size_t)done;
+            if (off_ptr) off += done;
+            if (failed) break;
+        }
+        if (off_ptr && total > 0) memcpy(GPTR(off_ptr), &off, 8);
+        if (failed && total == 0) finish(c, -1);
+        else c->eax = (uint32_t)total;
+    } else if (!strcmp(name, "get_nprocs")) {
+        c->eax = rt_guest_cpu_count();
     } else if (!strcmp(name, "chown") || !strcmp(name, "lchown")) {
         int result = copy_up(string(c, arg(c, 0)), a) ? -1 :
             (!strcmp(name, "chown") ? chown : lchown)(a, (uid_t)arg(c, 1), (gid_t)arg(c, 2));

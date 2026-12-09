@@ -4,6 +4,8 @@
 // SHIMS: alSourceQueueBuffers alSourceUnqueueBuffers alGetError alGetEnumValue alGetProcAddress
 // SHIMS: alcOpenDevice alcCloseDevice alcCreateContext alcDestroyContext
 // SHIMS: alcMakeContextCurrent alcGetCurrentContext alcGetContextsDevice
+// SHIMS: alcGetError alcGetIntegerv alcCaptureOpenDevice alcCaptureCloseDevice
+// SHIMS: alcCaptureStart alcCaptureStop alcCaptureSamples
 //
 // AL object names (ALuint) and enums are plain integers shared by the guest and
 // the host. ALCdevice*/ALCcontext* are host pointers: they cross the ABI as
@@ -26,6 +28,8 @@ static const char *const bridged[] = {
     "alSourceQueueBuffers", "alSourceUnqueueBuffers", "alGetError", "alGetEnumValue", "alGetProcAddress",
     "alcOpenDevice", "alcCloseDevice", "alcCreateContext", "alcDestroyContext",
     "alcMakeContextCurrent", "alcGetCurrentContext", "alcGetContextsDevice",
+    "alcGetError", "alcGetIntegerv", "alcCaptureOpenDevice", "alcCaptureCloseDevice",
+    "alcCaptureStart", "alcCaptureStop", "alcCaptureSamples",
 };
 
 // Names read from / written to a guest ALuint array of n entries. A negative
@@ -150,6 +154,30 @@ static int openal_shim(CPU *c, const char *name) {
         ALCcontext *context = rt_handle_get(rt_arg32(c, 0), KIND_CONTEXT);
         ALCdevice *device = context ? alcGetContextsDevice(context) : NULL;
         c->eax = device ? rt_handle_find(device, KIND_DEVICE) : 0;
+    } else if (!strcmp(name, "alcGetError")) {
+        uint32_t handle = rt_arg32(c, 0);
+        ALCdevice *device = handle ? rt_handle_get(handle, KIND_DEVICE) : NULL;
+        c->eax = (uint32_t)alcGetError(device);
+    } else if (!strcmp(name, "alcGetIntegerv")) {
+        uint32_t handle = rt_arg32(c, 0), values = rt_arg32(c, 3);
+        ALCenum param = (ALCenum)rt_arg32(c, 1);
+        ALCsizei size = (ALCsizei)rt_arg32(c, 2);
+        ALCdevice *device = handle ? rt_handle_get(handle, KIND_DEVICE) : NULL;
+        if (size > 0 && values) {
+            if (size > MAX_NAMES) rt_trap(c, c->eip, "alcGetIntegerv count above bridge limit");
+            rt_write_span(c, values, (uint64_t)size * 4);
+            ALCint *buf = calloc((size_t)size, sizeof(ALCint));
+            if (!buf) rt_trap(c, c->eip, "out of host memory");
+            if (device) alcGetIntegerv(device, param, size, buf);
+            memcpy(GPTR(values), buf, (size_t)size * 4);
+            free(buf);
+        }
+    } else if (!strcmp(name, "alcCaptureOpenDevice")) {
+        c->eax = 0;   // voice capture not supported on iOS
+    } else if (!strcmp(name, "alcCaptureCloseDevice")) {
+        c->eax = 0;
+    } else if (!strcmp(name, "alcCaptureStart") || !strcmp(name, "alcCaptureStop") || !strcmp(name, "alcCaptureSamples")) {
+        // no-op stub
     } else return 0;
     return 1;
 }

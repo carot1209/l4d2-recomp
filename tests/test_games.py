@@ -60,7 +60,10 @@ class GameProfiles(unittest.TestCase):
                          ('build/portal1', 'build/portal1/portal1-native', 'build/portal1/ios', 'portal1-native'))
         self.assertEqual((mel['build_dir'], mel['binary'], mel['ios_dir'], mel['executable']),
                          ('build/mel', 'build/mel/mel-native', 'build/mel/ios', 'mel-native'))
-        self.assertEqual(games.EXECUTABLES, ('portal2-native', 'hl2-native', 'portal1-native', 'mel-native'))
+        l4d2 = games.GAMES['l4d2']
+        self.assertEqual((l4d2['build_dir'], l4d2['binary'], l4d2['ios_dir'], l4d2['executable']),
+                         ('build/l4d2', 'build/l4d2/l4d2-native', 'build/l4d2/ios', 'l4d2-native'))
+        self.assertEqual(games.EXECUTABLES, ('portal2-native', 'hl2-native', 'portal1-native', 'mel-native', 'l4d2-native'))
         # No two games share a build tree, binary or data folder.
         for key in ('build_dir', 'binary', 'ios_dir', 'executable', 'app_name', 'log_name', 'bundle_id'):
             self.assertEqual(len({g[key] for g in games.GAMES.values()}), len(games.GAMES), key)

@@ -2,6 +2,8 @@
 #include <TargetConditionals.h>
 #if TARGET_OS_IPHONE
 #import <Foundation/Foundation.h>
+#include <mach/mach.h>
+#include <os/proc.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,11 +45,23 @@ int rt_ios_max_fps(void) {
     return value ? value : update(1);
 }
 
+void rt_ios_log_memory(const char *tag) {
+    task_vm_info_data_t info;
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    double footprint_mb = -1.0;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count) == KERN_SUCCESS)
+        footprint_mb = (double)info.phys_footprint / (1024.0 * 1024.0);
+    double avail_mb = (double)os_proc_available_memory() / (1024.0 * 1024.0);
+    fprintf(stderr, "[ios] memory (%s): footprint=%.1f MiB, available=%.1f MiB\n",
+            tag ? tag : "tick", footprint_mb, avail_mb);
+}
+
 void rt_ios_power_watch(int metal) {
     static atomic_flag done = ATOMIC_FLAG_INIT;
     if (atomic_flag_test_and_set(&done)) return;
     metal_renderer = metal;
     rt_ios_max_fps();
+    rt_ios_log_memory("startup");
     // Notifications postées sur un thread quelconque : update n'écrit qu'un atomique et le journal.
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     for (NSNotificationName name in @[NSProcessInfoThermalStateDidChangeNotification, NSProcessInfoPowerStateDidChangeNotification])

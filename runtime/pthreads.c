@@ -2,7 +2,8 @@
 // objects in a registry keyed by their guest address; never cast guest storage.
 // i386 glibc pthread_mutex_t: __lock, __count, __owner, __kind (offset 12),
 // __nusers, __spins: the static initializers differ only in __kind.
-// SHIMS: pthread_mutex_timedlock
+// SHIMS: pthread_mutex_timedlock pthread_rwlock_rdlock pthread_rwlock_wrlock pthread_rwlock_unlock
+// SHIMS: __cxa_thread_atexit_impl
 #include "modules.h"
 #include <errno.h>
 #include <pthread.h>
@@ -29,6 +30,9 @@ typedef struct Attr {
 typedef struct Key { int used; uint32_t destructor; pthread_key_t native; } Key;
 typedef struct Cond { uint32_t address; pthread_cond_t native; struct Cond *next; } Cond;
 typedef struct Once { uint32_t address; int done; pthread_once_t native; struct Once *next; } Once;
+typedef struct Rwlock { uint32_t address; pthread_rwlock_t native; struct Rwlock *next; } Rwlock;
+typedef struct ThreadExit { uint32_t function, object; struct ThreadExit *next; } ThreadExit;
+static _Thread_local ThreadExit *thread_exits;
 static Key keys[KEYS_MAX];
 static Key *find_key(uint32_t id) { return id && id <= KEYS_MAX && keys[id - 1].used ? &keys[id - 1] : NULL; }
 static _Thread_local CPU *once_cpu;
@@ -57,6 +61,19 @@ static unsigned bucket(uint32_t address) { return (address >> 2 ^ address >> 14)
 static Mutex *mutexes[BUCKETS];
 static Cond *conditions[BUCKETS];
 static Once *onces[BUCKETS];
+static Rwlock *rwlocks[BUCKETS];
+static Rwlock *find_or_create_rwlock(CPU *c, uint32_t address, int *err_out) {
+    if (!address) { *err_out = EINVAL; return NULL; }
+    unsigned b = bucket(address);
+    for (Rwlock *r = rwlocks[b]; r; r = r->next) if (r->address == address) return r;
+    (void)rt_span(c, address, 32);   // validate i386 glibc pthread_rwlock_t (32 bytes)
+    Rwlock *r = calloc(1, sizeof(*r));
+    if (!r) { *err_out = ENOMEM; return NULL; }
+    int err = pthread_rwlock_init(&r->native, NULL);
+    if (err) { free(r); *err_out = err; return NULL; }
+    r->address = address; r->next = rwlocks[b]; rwlocks[b] = r;
+    return r;
+}
 static Mutex *find_mutex(uint32_t address) {
     Mutex *m = mutexes[bucket(address)];
     while (m && m->address != address) m = m->next;
@@ -302,6 +319,32 @@ static int pthread_objects(CPU *c, const char *name) {
         int op = !strcmp(name, "pthread_mutex_lock") ? MUTEX_LOCK : !strcmp(name, "pthread_mutex_trylock") ? MUTEX_TRYLOCK
                  : !strcmp(name, "pthread_mutex_timedlock") ? MUTEX_TIMEDLOCK : MUTEX_UNLOCK;
         error = mutex_operation(c, address, op);
+    } else if (!strcmp(name, "pthread_rwlock_rdlock") || !strcmp(name, "pthread_rwlock_wrlock") ||
+               !strcmp(name, "pthread_rwlock_unlock")) {
+        error = 0;
+        Rwlock *r = find_or_create_rwlock(c, address, &error);
+        if (r) {
+            if (!strcmp(name, "pthread_rwlock_rdlock")) {
+                if ((error = pthread_rwlock_tryrdlock(&r->native)) == EBUSY) {
+                    unsigned saved = rt_guest_suspend(); error = pthread_rwlock_rdlock(&r->native); rt_guest_resume(saved);
+                }
+            } else if (!strcmp(name, "pthread_rwlock_wrlock")) {
+                if ((error = pthread_rwlock_trywrlock(&r->native)) == EBUSY) {
+                    unsigned saved = rt_guest_suspend(); error = pthread_rwlock_wrlock(&r->native); rt_guest_resume(saved);
+                }
+            } else {
+                error = pthread_rwlock_unlock(&r->native);
+            }
+        }
+    } else if (!strcmp(name, "__cxa_thread_atexit_impl")) {
+        ThreadExit *item = calloc(1, sizeof(*item));
+        if (!item) { c->eax = UINT32_MAX; return 1; }
+        item->function = rt_arg32(c, 0);
+        item->object = rt_arg32(c, 1);
+        item->next = thread_exits;
+        thread_exits = item;
+        c->eax = 0;
+        return 1;
     } else return 0;
     c->eax = linux_error(error);
     return 1;
@@ -342,13 +385,20 @@ int rt_pthread_resolve(const char *name, RtShimRoute *route) {
     return 0;
 }
 int rt_pthread_shim(CPU *c,const char *name) {
-    if(strcmp(name,"__pthread_key_create") && strncmp(name,"pthread_",8))return 0;
+    if(strcmp(name,"__pthread_key_create") && strcmp(name,"__cxa_thread_atexit_impl") && strncmp(name,"pthread_",8))return 0;
     rt_guest_enter();
     int handled=rt_thread_shim(c,name) || pthread_objects(c,name);
     rt_guest_leave();
     return handled;
 }
 void rt_thread_destructors(CPU *c) {
+    while (thread_exits) {
+        ThreadExit *item = thread_exits;
+        thread_exits = item->next;
+        uint32_t fn = item->function, obj = item->object;
+        free(item);
+        if (fn) rt_invoke(c, fn, &obj, 1);
+    }
     for(unsigned pass=0;pass<4;++pass) {
         size_t count=0;for(Key *key=keys;key<keys+KEYS_MAX;++key)if(key->used && key->destructor && pthread_getspecific(key->native))++count;
         if(!count)return;
@@ -372,6 +422,7 @@ void rt_pthreads_destroy(void) {
         while (conditions[i]) { Cond *next=conditions[i]->next; pthread_cond_destroy(&conditions[i]->native); free(conditions[i]); conditions[i]=next; }
         while (onces[i]) { Once *next=onces[i]->next; free(onces[i]); onces[i]=next; }
         while (mutexes[i]) { Mutex *next=mutexes[i]->next; pthread_mutex_destroy(&mutexes[i]->native); free(mutexes[i]); mutexes[i]=next; }
+        while (rwlocks[i]) { Rwlock *next=rwlocks[i]->next; pthread_rwlock_destroy(&rwlocks[i]->native); free(rwlocks[i]); rwlocks[i]=next; }
     }
     while (attributes) {
         Attr *next = attributes->next;

@@ -11,7 +11,7 @@
 // fonctions l'interprètent : __count = octets attendus | longueur totale << 4,
 // __value = bits déjà décodés.
 //
-// SHIMS: wcslen wcscpy wcsncpy wcscat wcsncat wcscmp wcsncmp wcschr wcsrchr wcsstr
+// SHIMS: wcslen wcscpy wcsncpy wcscat wcsncat wcscmp wcsncmp wcschr wcsrchr wcsstr wcsdup
 // SHIMS: wcstoll __wcscpy_chk __wcsncpy_chk __wcscat_chk __wcsncat_chk __wcstombs_chk
 // SHIMS: wcscoll __wcscoll_l __wcsxfrm_l wcstol wcstod wcstof
 // SHIMS: wmemchr wmemcmp wmemcpy wmemmove wmemset
@@ -279,6 +279,14 @@ static int wchar_shim(CPU *c, const char *name) {
         if (errno) rt_save_errno(c);
         if (b) W32(b, end == text ? a : start + 4 * (uint32_t)(end - text));
         free(text); rt_return_st0(c, value);
+    } else if (!strcmp(name, "wcsdup")) {
+        a = rt_arg32(c, 0);
+        uint32_t len = wlen(c, a);
+        uint32_t bytes = (len + 1) * 4;
+        uint32_t out = rt_alloc(bytes);
+        if (!out) rt_set_errno(c, 12);
+        else memcpy(GPTR(out), wspan(c, a, len + 1, 0), bytes);
+        c->eax = out;
     } else if (!strcmp(name, "wctob")) {
         uint32_t wc = rt_arg32(c, 0); c->eax = wc < 0x80 ? wc : UINT32_MAX;
     } else if (!strcmp(name, "btowc")) {

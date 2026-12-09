@@ -12,3 +12,5 @@ int rt_ios_max_fps(void);
 // fois, n'importe quel thread). metal : le changement ne s'appliquera qu'au
 // prochain lancement (le journal le dit).
 void rt_ios_power_watch(int metal);
+// Log current physical memory footprint and Jetsam available headroom (iOS).
+void rt_ios_log_memory(const char *tag);
