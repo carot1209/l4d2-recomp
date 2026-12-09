@@ -19,10 +19,19 @@ on:
         options:
           - '1'
           - '2'
+      runner:
+        description: 'GitHub Actions macOS runner image'
+        required: true
+        default: 'macos-26'
+        type: choice
+        options:
+          - 'macos-26'
+          - 'macos-15'
+          - 'macos-15-intel'
 
 jobs:
   build-ios:
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 300
     env:
       PYTHONUNBUFFERED: '1'
