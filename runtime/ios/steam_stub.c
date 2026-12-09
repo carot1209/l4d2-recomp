@@ -71,6 +71,8 @@ EXPORT int32_t SteamInternal_SteamAPI_Init(const char *versions, char *message) 
     if (!logged++) fprintf(stderr, "[steam-stub] hors ligne : stub iOS, app %u (SteamAPI_InitEx)\n", steam_stub_app_id());
     return 0;
 }
+// Left 4 Dead 2 (gameui.so) : Steam « lancé » pour le stub hors ligne.
+EXPORT bool SteamAPI_IsSteamRunning(void) { return true; }
 EXPORT void SteamAPI_Shutdown(void) {}
 EXPORT bool SteamAPI_RestartAppIfNecessary(uint32_t app) { (void)app; return false; }
 EXPORT int32_t SteamAPI_GetHSteamPipe(void) { return 1; }

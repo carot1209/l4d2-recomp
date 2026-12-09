@@ -36,6 +36,7 @@
 // SHIMS: SteamGameServer_Shutdown SteamGameServer_RunCallbacks SteamGameServer_GetHSteamPipe
 // SHIMS: SteamGameServer_GetHSteamUser SteamGameServer_GetIPCCallCount
 // SHIMS: SteamInternal_SteamAPI_Init SteamInternal_GameServer_Init_V2 SteamAPI_SetBreakpadAppID
+// SHIMS: SteamAPI_Init SteamAPI_IsSteamRunning
 
 #define KIND_INTERFACE 0x5354494du   // 'STIM'
 #define OPAQUE_SLOTS 32u             // interfaces absentes du SDK 1.53a (GameCoordinator...)
@@ -865,7 +866,9 @@ static int steam_shim(CPU *c, const char *name) {
         c->eax = (uint32_t)result;
     } else if (!strcmp(name, "SteamAPI_SetBreakpadAppID")) {
         log_once(&breakpad_app_logged, "SteamAPI_SetBreakpadAppID");
-    } else if (!strcmp(name, "SteamAPI_InitSafe")) {
+    } else if (!strcmp(name, "SteamAPI_InitSafe") || !strcmp(name, "SteamAPI_Init")) {
+        // Left 4 Dead 2 (SDK ancien) appelle SteamAPI_Init ; même contrat (bool, sans
+        // argument). On passe par InitSafe, exporté par toutes les dylib utilisées ici.
         set_app_id();
         bool (*init)(void) = FLAT(bool (*)(void), "SteamAPI_InitSafe");
         Capture capture; capture_begin(&capture);
@@ -874,6 +877,8 @@ static int steam_shim(CPU *c, const char *name) {
         if (ok) enable_manual_dispatch(c);
         else report_init_failure();
         c->eax = ok;
+    } else if (!strcmp(name, "SteamAPI_IsSteamRunning")) {
+        c->eax = FLAT(bool (*)(void), "SteamAPI_IsSteamRunning")();
     } else if (!strcmp(name, "SteamAPI_Shutdown")) {
         FLAT(void (*)(void), "SteamAPI_Shutdown")();
     } else if (!strcmp(name, "SteamAPI_RestartAppIfNecessary")) {
