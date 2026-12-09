@@ -12,9 +12,9 @@ on:
         required: true
         default: 'v1'
       opt_level:
-        description: 'Clang optimization level (1=faster compile, 2=release)'
+        description: 'Clang optimization level (1=faster compile for bring-up, 2=release)'
         required: true
-        default: '2'
+        default: '1'
         type: choice
         options:
           - '1'
@@ -23,7 +23,9 @@ on:
 jobs:
   build-ios:
     runs-on: macos-15
-    timeout-minutes: 90
+    timeout-minutes: 300
+    env:
+      PYTHONUNBUFFERED: '1'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
