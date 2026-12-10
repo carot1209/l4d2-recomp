@@ -80,9 +80,23 @@ enum { MAX_BUTTONS = 16 };
 // que sa configuration de manette lie (cfg/360controller.cfg) : A saut, B
 // rechargement, X utiliser, Y arme précédente, LB accroupi (toggle_duck),
 // croix haut lampe, RT tir, LT poussée.
+// Croix entière et A/B aussi pour les menus (cluster de menu, ci-dessous) :
+// l'interface de L4D2 se pilote à la manette.
 static const unsigned kPadButtons = (1u << SDL_CONTROLLER_BUTTON_A) | (1u << SDL_CONTROLLER_BUTTON_B) |
     (1u << SDL_CONTROLLER_BUTTON_X) | (1u << SDL_CONTROLLER_BUTTON_Y) | (1u << SDL_CONTROLLER_BUTTON_LEFTSHOULDER) |
-    (1u << SDL_CONTROLLER_BUTTON_DPAD_UP);
+    (1u << SDL_CONTROLLER_BUTTON_DPAD_UP) | (1u << SDL_CONTROLLER_BUTTON_DPAD_DOWN) |
+    (1u << SDL_CONTROLLER_BUTTON_DPAD_LEFT) | (1u << SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
+// Cluster de menu : croix et A/B de la manette virtuelle, montrés seulement
+// quand l'interface du jeu est affichée, pour ses petits boutons difficiles à
+// toucher. Le reste de l'écran garde le toucher en clic de souris.
+enum { MENU_UP, MENU_DOWN, MENU_LEFT, MENU_RIGHT, MENU_ACCEPT, MENU_BACK, MENU_COUNT };
+static const SDL_GameControllerButton kMenuButton[MENU_COUNT] = {
+    SDL_CONTROLLER_BUTTON_DPAD_UP, SDL_CONTROLLER_BUTTON_DPAD_DOWN, SDL_CONTROLLER_BUTTON_DPAD_LEFT,
+    SDL_CONTROLLER_BUTTON_DPAD_RIGHT, SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B};
+static NSString *const kMenuSymbol[MENU_COUNT] = {
+    @"chevron.up", @"chevron.down", @"chevron.left", @"chevron.right", @"checkmark", @"arrow.uturn.backward"};
+static const CGFloat kMenuSize = 54;
+static const CFTimeInterval kMenuRepeatDelay = .45, kMenuRepeat = .16, kMenuRelease = .06;
 enum { PAD_TRIGGER_LEFT = 2, PAD_TRIGGER_RIGHT = 3 };   // axes après LEFTX, LEFTY (ordre des bits du masque)
 // Indice du bouton de la manette virtuelle : rang de son bit dans le masque
 // (SDL_virtualjoystick.c les numérote dans cet ordre).
@@ -295,6 +309,12 @@ typedef struct { long taps, fixes, reported; CGRect area; int fps, metal, lit; }
     CFTimeInterval quickSaveAt;   // appui sur la sauvegarde rapide en cours (0 : aucun)
     BOOL quickLoaded;             // appui long : chargement rapide déjà envoyé
     BOOL cancelling;              // touchesCancelled : relâchement sans effet (pas de sauvegarde)
+    CAShapeLayer *menuLayer[MENU_COUNT];   // cluster de menu (croix, A, B)
+    CALayer *menuIcon[MENU_COUNT];
+    UITouch *menuTouch[MENU_COUNT];        // doigt qui tient ce bouton (nil : relâché)
+    BOOL menuDown[MENU_COUNT];             // état envoyé à la manette virtuelle
+    CFTimeInterval menuNext[MENU_COUNT];   // croix tenue : prochain relâchement ou appui répété
+    BOOL menuShown;
     CALayer *fpsLayer;        // compteur d'images (bitmap de la taille de son cadre)
     FpsKey fpsKey;            // ce qu'il montre : redessiné seulement quand cela change
     // Panneau ⚙️ (réglages en partie, appliqués et enregistrés tout de suite) et
@@ -395,6 +415,7 @@ typedef struct { long taps, fixes, reported; CGRect area; int fps, metal, lit; }
     if (menu && panel) [self closeSettings];
     [self updateFPS:now];
     [self syncPad];
+    [self menuStep:now];
     if (pad && rt_ios_move_response() != padResponse) { padResponse = rt_ios_move_response(); [self updateMove]; }
     [self testStep];
     // Capteurs de mouvement : orientation de l'écran lue une fois par image.
@@ -515,7 +536,66 @@ static const CFTimeInterval kQuickLoadHold = 0.5;
 
 // Hors partie, les doigts passent à la vue de SDL (clics dans les menus).
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
-    return menu ? nil : [super hitTest:point withEvent:event];
+    if (menu) return menuShown && [self menuButtonAt:point] >= 0 ? self : nil;
+    return [super hitTest:point withEvent:event];
+}
+// ---- cluster de menu ----
+- (BOOL)menuPadWanted {
+    return menu && !concealed && pad && rt_ios_current_game()->pad_buttons && rt_ios_game_ui_visible() && !rt_ios_app_state();
+}
+- (CGPoint)menuCentre:(int)i {
+    CGRect a = self.area;
+    CGFloat s = kMenuSize, right = CGRectGetMaxX(a), bottom = CGRectGetMaxY(a);
+    // A en bas à droite, B au-dessus ; la croix à leur gauche.
+    if (i == MENU_ACCEPT) return CGPointMake(right - s * .6, bottom - s * .6);
+    if (i == MENU_BACK) return CGPointMake(right - s * .6, bottom - s * 1.95);
+    CGPoint c = CGPointMake(right - s * 3.4, bottom - s * 1.6);
+    CGFloat d = s * 1.05;
+    return i == MENU_UP ? CGPointMake(c.x, c.y - d) : i == MENU_DOWN ? CGPointMake(c.x, c.y + d)
+         : i == MENU_LEFT ? CGPointMake(c.x - d, c.y) : CGPointMake(c.x + d, c.y);
+}
+- (int)menuButtonAt:(CGPoint)p {
+    for (int i = 0; i < MENU_COUNT; ++i) {
+        CGPoint c = [self menuCentre:i];
+        if (hypot(p.x - c.x, p.y - c.y) <= kMenuSize * .6) return i;   // un peu plus large que le disque
+    }
+    return -1;
+}
+- (void)menuSend:(int)i down:(BOOL)down {
+    if (menuDown[i] == down || !pad) return;
+    menuDown[i] = down;
+    SDL_JoystickSetVirtualButton(pad, pad_button_index(kMenuButton[i]), down ? SDL_PRESSED : SDL_RELEASED);
+    [self setNeedsRender];
+}
+- (void)menuRelease:(int)i {
+    menuTouch[i] = nil; menuNext[i] = 0;
+    [self menuSend:i down:NO];
+}
+- (void)menuReleaseAll { for (int i = 0; i < MENU_COUNT; ++i) [self menuRelease:i]; }
+// Croix tenue : appuis répétés (relâchement puis appui à une image d'écart au
+// moins, sinon la manette virtuelle n'en montrerait rien au jeu).
+- (void)menuStep:(CFTimeInterval)now {
+    BOOL wanted = [self menuPadWanted];
+    if (wanted != menuShown) { menuShown = wanted; if (!wanted) [self menuReleaseAll]; [self setNeedsRender]; }
+    for (int i = 0; i <= MENU_RIGHT; ++i) {
+        if (!menuTouch[i] || !menuNext[i] || now < menuNext[i]) continue;
+        if (menuDown[i]) { [self menuSend:i down:NO]; menuNext[i] = now + kMenuRelease; }
+        else { [self menuSend:i down:YES]; menuNext[i] = now + kMenuRepeat; }
+    }
+}
+- (void)renderMenuPad {
+    for (int i = 0; i < MENU_COUNT; ++i) {
+        CAShapeLayer *l = menuLayer[i];
+        l.hidden = !menuShown;
+        if (!menuShown) continue;
+        l.position = [self menuCentre:i];
+        // Couleurs des boutons de jeu (palette_init) : A vert, B rouge, croix sombre.
+        UIColor *fill = i == MENU_ACCEPT ? [UIColor colorWithRed:.1 green:.55 blue:.2 alpha:.55]
+                      : i == MENU_BACK ? [UIColor colorWithRed:.75 green:.12 blue:.08 alpha:.45]
+                      : [UIColor colorWithWhite:0 alpha:.35];
+        l.fillColor = (menuDown[i] ? [fill colorWithAlphaComponent:.9] : fill).CGColor;
+        l.opacity = MAX(buttonOpacity, .6f);
+    }
 }
 - (void)releaseAll {
     quickSaveAt = 0;   // un menu qui s'ouvre n'est pas un appui court : pas de sauvegarde
@@ -671,7 +751,7 @@ static UIImage *render_bitmap(CGSize size, void (^draw)(CGContextRef c)) {
 // Icône SF Symbols teintée, par (nom, taille en points) : au plus une par
 // bouton et par taille (deux pour le mode de la caméra).
 static UIImage *icon_image(NSString *symbol, CGFloat point_size) {
-    static struct { NSString *symbol; CGFloat size; UIImage *image; } cache[20];
+    static struct { NSString *symbol; CGFloat size; UIImage *image; } cache[32];
     static int count;
     for (int i = 0; i < count; ++i)
         if (cache[i].size == point_size && [cache[i].symbol isEqualToString:symbol]) return cache[i].image;
@@ -840,6 +920,17 @@ static void backtap_touches(NSSet<UITouch *> *touches) {
     (void)event;
     concealed = NO;   // un toucher ramène la surcouche cachée pour une manette
     backtap_touches(touches);
+    if (menu) {   // seuls les touchers du cluster de menu arrivent ici (hitTest:)
+        CFTimeInterval now = CACurrentMediaTime();
+        for (UITouch *t in touches) {
+            int i = [self menuButtonAt:[t locationInView:self]];
+            if (i < 0 || menuTouch[i]) continue;
+            menuTouch[i] = t;
+            [self menuSend:i down:YES];
+            menuNext[i] = i <= MENU_RIGHT ? now + kMenuRepeatDelay : 0;
+        }
+        return;
+    }
     // Panneau ouvert : un toucher hors de lui le ferme. Ceux de son fond (vide,
     // textes) remontent aussi jusqu'ici par la chaîne des répondeurs : ignorés.
     if (panel) {
@@ -918,6 +1009,8 @@ static void backtap_touches(NSSet<UITouch *> *touches) {
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     (void)event;
     backtap_touches(touches);
+    for (UITouch *t in touches)   // le menu a pu se fermer pendant l'appui (A)
+        for (int i = 0; i < MENU_COUNT; ++i) if (menuTouch[i] == t) [self menuRelease:i];
     if (editing) {
         for (UITouch *t in touches) if (t == editTouch) { editTouch = nil; [self saveOverrides]; }
         return;
@@ -1054,6 +1147,17 @@ static void set_circle(CAShapeLayer *l, CGFloat diameter) {
         iconLayer[i].anchorPoint = CGPointZero; iconLayer[i].hidden = YES;
         [buttonLayer[i] addSublayer:iconLayer[i]];
     }
+    for (int i = 0; i < MENU_COUNT; ++i) {
+        menuLayer[i] = shape_layer(self.layer, ink, line_ink);
+        set_circle(menuLayer[i], kMenuSize);
+        menuLayer[i].hidden = YES;
+        UIImage *image = icon_image(kMenuSymbol[i], kMenuSize * .38);
+        menuIcon[i] = [CALayer layer];
+        menuIcon[i].contents = (__bridge id)image.CGImage; menuIcon[i].contentsScale = image.scale;
+        menuIcon[i].bounds = CGRectMake(0, 0, image.size.width, image.size.height);
+        menuIcon[i].position = CGPointZero;   // centre de l'icône sur celui du disque
+        [menuLayer[i] addSublayer:menuIcon[i]];
+    }
     [CATransaction commit];
 }
 - (void)setNeedsRender { needsRender = YES; }
@@ -1111,6 +1215,7 @@ static void set_circle(CAShapeLayer *l, CGFloat diameter) {
         icon.position = CGPointMake(corner.x - b[i].at.x, corner.y - b[i].at.y);
     }
     [self placeGear:shown];
+    [self renderMenuPad];
     if (editBar) editBar.center = [self editBarCenter];
     [CATransaction commit];
     [CATransaction flush];
