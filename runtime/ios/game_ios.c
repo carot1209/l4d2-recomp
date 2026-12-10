@@ -13,7 +13,7 @@ static const rt_ios_game games[] = {
     // Le dossier « portal2-userdata » reste celui des installations existantes.
     // ICvar : IAppSystem à 8 entrées, puis AllocateDLLIdentifier, Register/
     // UnregisterConCommand, UnregisterConCommands, GetCommandLineValue.
-    {"portal2", "portal2", "portal2-userdata", "620", 1, RT_IOS_LAYOUT_PORTAL2, "VEngineCvar007", 13, NULL},
+    {"portal2", "portal2", "portal2-userdata", "620", 1, RT_IOS_LAYOUT_PORTAL2, "VEngineCvar007", 13, 0},
     // Tapes au dos coupées : elles ne donnent qu'un clic bref, alors que les
     // armes automatiques de HL2 se tirent en tenant le bouton, et un tir
     // involontaire coûte des munitions ou réveille les ennemis. P2_BACKTAP=1
@@ -23,20 +23,18 @@ static const rt_ios_game games[] = {
     // dans libvstdlib.so du dépôt 224 (table dont l'entrée 2 compare le nom à
     // « VEngineCvar004 », 5 incrémente un compteur, 10 et 11 parcourent la
     // liste des commandes par GetCommands, 16 et 17).
-    {"hl2", "hl2_complete", "hl2-userdata", "220", 0, RT_IOS_LAYOUT_HL2, "VEngineCvar004", 10, NULL},
+    {"hl2", "hl2_complete", "hl2-userdata", "220", 0, RT_IOS_LAYOUT_HL2, "VEngineCvar004", 10, 0},
     // Portal 1 : même Source 2013 que Half-Life 2 (ICvar VEngineCvar004, base 10).
     // La disposition tactile de Portal 2 convient : elle a les deux boutons de
     // portail, que le pistolet double de Portal 1 utilise aussi. Tapes au dos :
     // le tir du portail, comme Portal 2.
-    {"portal1", "portal", "portal-userdata", "400", 1, RT_IOS_LAYOUT_PORTAL2, "VEngineCvar004", 10, NULL},
+    {"portal1", "portal", "portal-userdata", "400", 1, RT_IOS_LAYOUT_PORTAL2, "VEngineCvar004", 10, 0},
     // Left 4 Dead 2: VEngineCvar007 (same ICvar layout as Portal 2, base 13),
     // automatic weapons so back taps off and HL2 shooter layout as initial base.
-    // Keys sent by the touch buttons, bound again on entering play: the virtual
-    // pad makes the game run cfg/360controller.cfg, whose unbindall drops them
-    // (only Escape, handled by the engine, kept working). Shift walks in L4D2.
-    {"l4d2", "left4dead2", "l4d2-userdata", "550", 0, RT_IOS_LAYOUT_HL2, "VEngineCvar007", 13,
-     "bind MOUSE1 +attack;bind MOUSE2 +attack2;bind SPACE +jump;bind CTRL +duck;bind e +use;bind r +reload;"
-     "bind SHIFT +speed;bind f impulse 100;bind MWHEELUP invprev;bind MWHEELDOWN invnext"},
+    // Touch buttons go out as virtual pad buttons: the pad makes the game run
+    // cfg/360controller.cfg, whose unbindall drops every key (only Escape,
+    // handled by the engine, kept working) and which binds the pad itself.
+    {"l4d2", "left4dead2", "l4d2-userdata", "550", 0, RT_IOS_LAYOUT_HL2, "VEngineCvar007", 13, 1},
 };
 
 const rt_ios_game *rt_ios_game_named(const char *name) {

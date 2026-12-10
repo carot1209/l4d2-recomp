@@ -130,7 +130,7 @@ static void update_move_response(CPU *c) {
 // CCommand = argc, taille d'argv[0], deux tampons de 512 octets, 64 pointeurs.
 // Diagnostics seulement (getpos ; P2_IOS_AUTOEXEC pour le banc). Une commande
 // du serveur (setpos…) passe par « cmd », qui l'envoie comme un joueur.
-static void run_console_command(CPU *c, const char *line, int quiet) {
+static void run_console_command(CPU *c, const char *line) {
     enum { ARGV = 64, LENGTH = 512, SIZE = 8 + 2 * LENGTH + 4 * ARGV };
     char name[64] = {0};
     sscanf(line, "%63s", name);
@@ -162,7 +162,7 @@ static void run_console_command(CPU *c, const char *line, int quiet) {
         argv[at++] = 0; ++argc;
     }
     W32(command, argc); W32(command + 4, (uint32_t)strlen(name));
-    if (!quiet) fprintf(stderr, "[ios] commande %s\n", line);
+    fprintf(stderr, "[ios] commande %s\n", line);
     if (bits & 2) rt_invoke(c, callback, &command, 1); else rt_invoke(c, callback, NULL, 0);
     rt_free(command);
 }
@@ -191,24 +191,9 @@ static void autoexec(CPU *c) {
             uint32_t convar = find_convar(c, item);
             int ok = convar && set_convar(c, convar, equal + 1);
             fprintf(stderr, "[ios] %s = %s : %s\n", item, equal + 1, ok ? "posé" : "échec");
-        } else run_console_command(c, item, 0);
+        } else run_console_command(c, item);
     }
     if (!next) done = 1;
-}
-
-// Touches des boutons tactiles (touch_binds du profil), rejouées à chaque
-// entrée en partie : un unbindall du jeu (manette détectée, changement de
-// carte) peut les avoir retirées entre-temps. bind ne fait que remplacer.
-static void touch_binds(CPU *c) {
-    const char *binds = rt_ios_current_game()->touch_binds;
-    if (!binds) return;
-    static int logged;
-    char plan[512], *save = NULL;
-    snprintf(plan, sizeof(plan), "%s", binds);
-    for (char *item = strtok_r(plan, ";", &save); item; item = strtok_r(NULL, ";", &save))
-        run_console_command(c, item, logged);
-    if (!logged) fprintf(stderr, "[ios] touches des boutons tactiles : %s\n", binds);
-    logged = 1;
 }
 
 void rt_ios_game_state_poll(void) {
@@ -237,7 +222,6 @@ void rt_ios_game_state_poll(void) {
     // menus en mode manette, curseur caché et souris ignorée. Un vrai
     // déplacement de souris le ramène en mode souris (runtime/sdl_input.c).
     if (visible && !ui_visible) rt_input_nudge_mouse();
-    if (!visible && ui_visible) touch_binds(c);
     ui_visible = visible;
     if (linear_wanted || saved_response[0]) update_move_response(c);
     autoexec(c);

@@ -75,13 +75,33 @@ typedef struct { Action action; NSString *symbol; UIColor *color; CGPoint at; CG
 enum { MAX_BUTTONS = 16 };
 
 // Manette virtuelle : deux axes seulement (stick gauche), aucun bouton, pour
-// qu'elle ne porte aucune autre commande que le déplacement.
+// qu'elle ne porte aucune autre commande que le déplacement. Pour un jeu à
+// boutons de manette (pad_buttons, L4D2), aussi les gâchettes et les boutons
+// que sa configuration de manette lie (cfg/360controller.cfg) : A saut, B
+// rechargement, X utiliser, Y arme précédente, LB accroupi (toggle_duck),
+// croix haut lampe, RT tir, LT poussée.
+static const unsigned kPadButtons = (1u << SDL_CONTROLLER_BUTTON_A) | (1u << SDL_CONTROLLER_BUTTON_B) |
+    (1u << SDL_CONTROLLER_BUTTON_X) | (1u << SDL_CONTROLLER_BUTTON_Y) | (1u << SDL_CONTROLLER_BUTTON_LEFTSHOULDER) |
+    (1u << SDL_CONTROLLER_BUTTON_DPAD_UP);
+enum { PAD_TRIGGER_LEFT = 2, PAD_TRIGGER_RIGHT = 3 };   // axes après LEFTX, LEFTY (ordre des bits du masque)
+// Indice du bouton de la manette virtuelle : rang de son bit dans le masque
+// (SDL_virtualjoystick.c les numérote dans cet ordre).
+static int pad_button_index(SDL_GameControllerButton b) {
+    return __builtin_popcount(kPadButtons & ((1u << b) - 1));
+}
 static SDL_Joystick *virtual_pad(void) {
     SDL_VirtualJoystickDesc desc = {0};
     desc.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
     desc.type = SDL_JOYSTICK_TYPE_GAMECONTROLLER;
     desc.naxes = 2;
     desc.axis_mask = (1u << SDL_CONTROLLER_AXIS_LEFTX) | (1u << SDL_CONTROLLER_AXIS_LEFTY);
+    if (rt_ios_current_game()->pad_buttons) {
+        // Gâchettes au repos à leur minimum (SDL_virtualjoystick.c).
+        desc.naxes = 4;
+        desc.axis_mask |= (1u << SDL_CONTROLLER_AXIS_TRIGGERLEFT) | (1u << SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
+        desc.nbuttons = (Uint16)__builtin_popcount(kPadButtons);
+        desc.button_mask = kPadButtons;
+    }
     desc.name = "Commandes tactiles";
     int index = SDL_JoystickAttachVirtualEx(&desc);
     SDL_Joystick *pad = index < 0 ? NULL : SDL_JoystickOpen(index);
@@ -541,10 +561,32 @@ static const CFTimeInterval kQuickLoadHold = 0.5;
     e.wheel.y = y; e.wheel.preciseY = (float)y; e.wheel.direction = SDL_MOUSEWHEEL_NORMAL;
     [self push:&e];
 }
+// Boutons de la manette virtuelle (pad_buttons) : renvoie NO pour une action
+// sans équivalent, envoyée alors comme avant (touches, souris).
+- (BOOL)padAction:(Action)action down:(BOOL)down {
+    if (!pad || !rt_ios_current_game()->pad_buttons) return NO;
+    int button = -1, trigger = -1;
+    switch (action) {
+    case RT_TOUCH_FIRE: trigger = PAD_TRIGGER_RIGHT; break;
+    case RT_TOUCH_ALT_FIRE: trigger = PAD_TRIGGER_LEFT; break;
+    case RT_TOUCH_JUMP: button = SDL_CONTROLLER_BUTTON_A; break;
+    case RT_TOUCH_RELOAD: button = SDL_CONTROLLER_BUTTON_B; break;
+    case RT_TOUCH_USE: button = SDL_CONTROLLER_BUTTON_X; break;
+    case RT_TOUCH_CROUCH: button = SDL_CONTROLLER_BUTTON_LEFTSHOULDER; break;
+    case RT_TOUCH_FLASHLIGHT: button = SDL_CONTROLLER_BUTTON_DPAD_UP; break;
+    case RT_TOUCH_WEAPON_PREV: case RT_TOUCH_WEAPON_NEXT: button = SDL_CONTROLLER_BUTTON_Y; break;
+    default: return NO;
+    }
+    if (trigger >= 0) SDL_JoystickSetVirtualAxis(pad, trigger, down ? SDL_JOYSTICK_AXIS_MAX : SDL_JOYSTICK_AXIS_MIN);
+    else SDL_JoystickSetVirtualButton(pad, pad_button_index((SDL_GameControllerButton)button), down ? SDL_PRESSED : SDL_RELEASED);
+    if (down && (action == RT_TOUCH_FIRE || action == RT_TOUCH_ALT_FIRE)) haptic_fire();
+    return YES;
+}
 - (void)action:(Action)action down:(BOOL)down {
     int before = held[action];
     held[action] = MAX(0, held[action] + (down ? 1 : -1));
     if ((before > 0) == (held[action] > 0)) return;
+    if ([self padAction:action down:down]) return;
     CGPoint centre = CGPointMake(CGRectGetMidX(self.bounds), CGRectGetMidY(self.bounds));
     switch (action) {
     case RT_TOUCH_JUMP: [self key:SDL_SCANCODE_SPACE down:down]; break;
@@ -664,6 +706,8 @@ static UIImage *icon_image(NSString *symbol, CGFloat point_size) {
                               &cx, &cy, &size);
         unsigned flags = t->flags;   // accroupi : tenu ou en bascule selon le panneau
         if (t->action == RT_TOUCH_CROUCH) flags = crouchToggle ? (flags | RT_TOUCH_TOGGLE) : (flags & ~(unsigned)RT_TOUCH_TOGGLE);
+        // Boutons de manette : LB est lié à toggle_duck, le jeu bascule lui-même.
+        if (t->action == RT_TOUCH_CROUCH && rt_ios_current_game()->pad_buttons) flags &= ~(unsigned)RT_TOUCH_TOGGLE;
         UIColor *color = t->color == RT_TOUCH_BLUE ? blue : t->color == RT_TOUCH_ORANGE ? orange
                        : t->color == RT_TOUCH_RED ? red : t->color == RT_TOUCH_FLAG ? flag_red : ink;
         // Mode de la caméra : l'icône montre le mode actuel.
@@ -1224,6 +1268,9 @@ static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ?
     buttons.distribution = UIStackViewDistributionFillEqually;
 
     BOOL haptics = haptic_wanted < 0 ? haptic_default() : haptic_wanted;
+    // Boutons de manette (L4D2) : l'accroupi bascule dans le jeu (toggle_duck), réglage sans objet.
+    UIView *crouchRow = [self toggle:@"Chạm để ngồi (bật/tắt)" tag:kTagCrouchToggle value:crouchToggle];
+    crouchRow.hidden = rt_ios_current_game()->pad_buttons != 0;
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[
         title,
         [self slider:@"Tốc độ xoay camera" tag:kTagLook value:look_speed() from:.25f to:4],
@@ -1233,7 +1280,7 @@ static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ?
         [self toggle:@"Đảo chiều con quay (lên/xuống)" tag:kTagGyroInvert value:gyroInvert],
         [self slider:@"Cỡ nút" tag:kTagScale value:buttonScale from:.6f to:1.6f],
         [self slider:@"Độ đậm nút" tag:kTagOpacity value:buttonOpacity from:.15f to:1],
-        [self toggle:@"Chạm để ngồi (bật/tắt)" tag:kTagCrouchToggle value:crouchToggle],
+        crouchRow,
         [self toggle:@"Rung khi bắn" tag:kTagHaptics value:haptics],
         [self toggle:@"Hiện FPS" tag:kTagFPS value:!fpsHidden],
         hint,

@@ -15,11 +15,11 @@ typedef struct {
     // FindCommandBase dans sa table virtuelle.
     const char *cvar_interface;
     unsigned find_command_base;
-    // Commandes console (séparées par « ; ») rejouées à chaque entrée en partie
-    // (game_state.c), ou NULL. L4D2 : la manette virtuelle du stick tactile lui
-    // fait exécuter cfg/360controller.cfg, dont le unbindall retire les touches
-    // que les boutons tactiles envoient (touch_controls.m).
-    const char *touch_binds;
+    // Boutons tactiles envoyés comme boutons de la manette virtuelle plutôt que
+    // comme touches (touch_controls.m). L4D2 : cette manette lui fait exécuter
+    // cfg/360controller.cfg, dont le unbindall retire toutes les touches, et qui
+    // lie lui-même A, B, X, Y, LB, les gâchettes et la croix.
+    int pad_buttons;
 } rt_ios_game;
 
 // Profil de ce nom ; Portal 2 pour NULL, "" ou un nom inconnu (builds sans P2Game).
