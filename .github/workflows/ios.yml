@@ -128,6 +128,11 @@ jobs:
           test "$GOT" = "$EXPECTED"
           unzip -q "deps/$ZIP_NAME" -d deps/l4d2-linux
           rm -f "deps/$ZIP_NAME"
+          # Optional app icon (game artwork, kept out of this public repo).
+          gh release download "${{ inputs.assets_tag }}" \
+            --repo "${{ inputs.assets_repo }}" \
+            --pattern app-icon.png \
+            --dir deps || echo "No app-icon.png in the assets release: default icon"
 
       - name: Write CI config/local.json
         run: |
@@ -146,6 +151,9 @@ jobs:
                   }
               }
           }
+          icon = root / "deps/app-icon.png"
+          if icon.is_file():
+              cfg["games"]["l4d2"]["ios_icon"] = str(icon)
           pathlib.Path("config/local.json").write_text(json.dumps(cfg, indent=2) + "\n")
           PY
 

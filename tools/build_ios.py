@@ -205,16 +205,24 @@ def app_icon(app, config, relative):
     portal2/resource/game.icns, under the game's game_root in `config`): a
     Valve image, read from the player's copy instead of being versioned.
     Old-style files (CFBundleIconFiles of ios/Info.plist.in), no asset
-    catalog. Without the file: iOS default icon."""
-    game_root = config.get('game_root')
-    icns = Path(game_root) / relative if game_root else None
-    if not icns or not icns.is_file():
-        print(f'icône : {icns} absent, icône par défaut')
-        return
-    work = app.parent / 'icon'
-    shutil.rmtree(work, ignore_errors=True)
-    subprocess.run(['iconutil', '-c', 'iconset', '-o', str(work / 'game.iconset'), str(icns)], check=True)
-    largest = max((work / 'game.iconset').glob('icon_*.png'), key=lambda p: p.stat().st_size)
+    catalog. `ios_icon` in `config` (a square PNG, also kept out of the
+    repository) takes precedence. Without either file: iOS default icon."""
+    png = Path(config['ios_icon']) if config.get('ios_icon') else None
+    if png and png.is_file():
+        largest = png
+    else:
+        if png:
+            print(f'icône : {png} absent')
+        game_root = config.get('game_root')
+        icns = Path(game_root) / relative if game_root else None
+        if not icns or not icns.is_file():
+            print(f'icône : {icns} absent, icône par défaut')
+            return
+        work = app.parent / 'icon'
+        shutil.rmtree(work, ignore_errors=True)
+        subprocess.run(['iconutil', '-c', 'iconset', '-o', str(work / 'game.iconset'), str(icns)], check=True)
+        largest = max((work / 'game.iconset').glob('icon_*.png'), key=lambda p: p.stat().st_size)
+    print(f'icône : {largest}')
     for name, size in (('AppIcon60x60@2x.png', 120), ('AppIcon60x60@3x.png', 180), ('AppIcon76x76@2x~ipad.png', 152),
                        ('AppIcon83.5x83.5@2x~ipad.png', 167)):
         subprocess.run(['sips', '-z', str(size), str(size), str(largest), '--out', str(app / name)],
