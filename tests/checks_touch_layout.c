@@ -25,6 +25,16 @@ RT_CHECK(ios_game_profile_from_plist_key) {
     // Builds d'avant la clé P2Game, ou valeur inconnue : Portal 2.
     assert(rt_ios_game_named(NULL) == p2 && rt_ios_game_named("") == p2 && rt_ios_game_named("ep2") == p2);
     assert(rt_ios_current_game() == p2);   // hors iOS
+    // L4D2 : touches des boutons tactiles rebindées (unbindall de
+    // 360controller.cfg) ; les autres jeux gardent leur configuration.
+    const rt_ios_game *l4d2 = rt_ios_game_named("l4d2");
+    assert(l4d2 != p2 && l4d2->layout == RT_IOS_LAYOUT_HL2 && l4d2->touch_binds);
+    static const char *const keys[] = {"bind MOUSE1 +attack", "bind MOUSE2 +attack2", "bind SPACE +jump", "bind CTRL +duck",
+                                       "bind e +use", "bind r +reload", "bind SHIFT +speed", "bind f impulse 100",
+                                       "bind MWHEELUP invprev", "bind MWHEELDOWN invnext"};
+    for (size_t i = 0; i < sizeof(keys) / sizeof(*keys); ++i) assert(strstr(l4d2->touch_binds, keys[i]));
+    assert(!strchr(l4d2->touch_binds, '"') && strlen(l4d2->touch_binds) < 512);   // game_state.c : pas de guillemets, tampon de 512
+    assert(!p2->touch_binds && !hl2->touch_binds && !p1->touch_binds);
 }
 
 // Zones sûres en paysage (points), avec les marges minimales de touch_controls.m
