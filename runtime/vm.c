@@ -6,7 +6,7 @@
 #include <unistd.h>
 #ifdef __APPLE__
 #include <mach/vm_statistics.h>
-#define RT_ANON_FD VM_MAKE_TAG(240)
+#define RT_ANON_FD ((int)VM_MAKE_TAG(240u))
 #else
 #define RT_ANON_FD (-1)
 #endif

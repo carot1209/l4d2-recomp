@@ -97,7 +97,7 @@ int rt_init(void) {
     void *p = mmap(NULL, (size_t)(address_space + guard_size), PROT_NONE,
                    MAP_PRIVATE | MAP_ANON,
 #ifdef __APPLE__
-                   VM_MAKE_TAG(240),
+                   (int)VM_MAKE_TAG(240u),
 #else
                    -1,
 #endif
