@@ -602,6 +602,21 @@ static int host_still_mapped(uint32_t target) {
     GLint mapped = 0; glGetBufferParameteriv(target, GL_BUFFER_MAPPED, &mapped); return mapped;
 }
 
+// Texture size cap (iOS, P2_IOS_TEXTURE_MAX): maps the mip level togl uploads
+// for a texture whose largest side exceeds cap to the level it lands on once
+// the top levels are dropped, or -1 for a dropped level. The top size is
+// derived from this level only (exact for power-of-two textures, the only ones
+// capped), so every level of one texture gets the same shift whatever order
+// they arrive in.
+int rt_gl_texture_cap_level(int level, int width, int height, int cap) {
+    if (cap <= 0 || level < 0 || level > 15 || width <= 0 || height <= 0) return level;
+    if ((width & (width - 1)) || (height & (height - 1))) return level;
+    uint64_t top = (uint64_t)(width > height ? width : height) << level;
+    int shift = 0;
+    while ((top >> shift) > (uint64_t)cap) shift++;
+    return level < shift ? -1 : level - shift;
+}
+
 // Octets invités tenus par les miroirs (journal mémoire iOS, rt_gl_mirror_bytes).
 static _Atomic uint64_t mirror_bytes;
 uint64_t rt_gl_mirror_bytes(void) { return atomic_load_explicit(&mirror_bytes, memory_order_relaxed); }

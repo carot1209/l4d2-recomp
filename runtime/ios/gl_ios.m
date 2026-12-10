@@ -263,6 +263,8 @@ static void *gles_function(const char *name) {
 static void main_framebuffer_size(int *width, int *height) { *width = drawable_width; *height = drawable_height; }
 
 static void load_extras(void);
+int rt_gl_texture_cap_level(int level, int width, int height, int cap);   // gl.c
+static int texture_cap = 512;
 static pthread_once_t once = PTHREAD_ONCE_INIT;
 static void start_gl4es(void) {
     gles = dlopen("/System/Library/Frameworks/OpenGLES.framework/OpenGLES", RTLD_NOW | RTLD_LOCAL);
@@ -277,6 +279,9 @@ static void start_gl4es(void) {
     // produit des données corrompues sur les textures du jeu (bruit de blocs).
     // Coût : textures décompressées en pleine taille (mémoire sur l'appareil).
     setenv("LIBGL_NODOWNSAMPLING", "1", 0);
+    const char *cap = getenv("P2_IOS_TEXTURE_MAX");   // 0 : pas de plafond
+    if (cap && *cap) texture_cap = atoi(cap);
+    fprintf(stderr, "[ios] textures DXT plafonnées à %d px%s\n", texture_cap, texture_cap > 0 ? "" : " (désactivé)");
     set_getprocaddress(gles_function);
     set_getmainfbsize(main_framebuffer_size);
     initialize_gl4es();
@@ -695,6 +700,14 @@ static void comp_tex_image_2d(GLenum t, GLint l, GLenum i, GLsizei w, GLsizei h,
     // DXT1/3/5 (et sRGB) : gl4es les décompresse en RGBA8 pleine taille
     // (LIBGL_NODOWNSAMPLING) ; compter ce qu'il garde, pas l'entrée.
     int dxt = (i >= 0x83F0 && i <= 0x83F3) || (i >= 0x8C4C && i <= 0x8C4F);
+    // P2_IOS_TEXTURE_MAX : les grandes textures DXT perdent leurs niveaux du
+    // haut (comme mat_picmip, verrouillé dans L4D2) ; gl4es ne garde que les
+    // niveaux 0 et 1 qu'on lui donne et calcule les suivants lui-même.
+    if (dxt) {
+        int mapped = rt_gl_texture_cap_level(l, w, h, texture_cap);
+        if (mapped < 0) return;
+        l = mapped;
+    }
     uint64_t bytes = dxt && w > 0 && h > 0 ? (uint64_t)w * (uint64_t)h * 4u : (n > 0 ? (uint64_t)n : 0);
     atomic_fetch_add_explicit(&gl_comp_tex_bytes, bytes, memory_order_relaxed);
     g4_comp_tex_image_2d_plain(t, l, i, w, h, b, n, d);

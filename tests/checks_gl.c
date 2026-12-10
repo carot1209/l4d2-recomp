@@ -453,3 +453,23 @@ RT_CHECK(gl_sampler_objects_are_disabled_unless_chosen) {
     assert(rt_gl_sampler_argument(1, disabled) == NULL);  // not added twice
     assert(!strcmp(rt_gl_sampler_argument(0, NULL), "-gl_disablesamplerobjects"));
 }
+
+int rt_gl_texture_cap_level(int level, int width, int height, int cap);
+RT_CHECK(gl_texture_cap_drops_top_levels_consistently) {
+    // 2048x1024 capped at 512: levels 0-1 dropped, 2 becomes the new top,
+    // every later level shifts by the same 2 (down to the 1x1 level 11).
+    int w = 2048, h = 1024;
+    for (int level = 0; level <= 11; level++) {
+        int expect = level < 2 ? -1 : level - 2;
+        assert(rt_gl_texture_cap_level(level, w, h, 512) == expect);
+        if (w > 1) w >>= 1;
+        if (h > 1) h >>= 1;
+    }
+    assert(rt_gl_texture_cap_level(0, 512, 512, 512) == 0);        // at the cap: untouched
+    assert(rt_gl_texture_cap_level(3, 128, 128, 512) == 2);        // 1024 top, level 3
+    assert(rt_gl_texture_cap_level(0, 1024, 1024, 0) == 0);       // cap disabled
+    assert(rt_gl_texture_cap_level(0, 1000, 1000, 512) == 0);      // not a power of two
+    assert(rt_gl_texture_cap_level(1, 500, 500, 512) == 1);
+    assert(rt_gl_texture_cap_level(0, 4096, 16, 256) == -1);       // wide strip: 4 levels dropped
+    assert(rt_gl_texture_cap_level(4, 256, 1, 256) == 0);
+}
