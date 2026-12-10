@@ -8,6 +8,9 @@
 // --user-dir, --images, --game-dir et --linux-root manquants : dossiers
 // <jeu>-userdata (portal2-userdata, hl2-userdata), prep, game et linux de
 // Documents (s'ils existent). Le jeu vient de l'Info.plist (runtime/ios/game_ios.c).
+// Documents/ios-autoexec.txt (facultatif) : P2_IOS_AUTOEXEC, une entrée par
+// ligne (runtime/ios/game_state.c : « variable=valeur », commande, « pause N »),
+// pour essayer des variables du moteur sans console ni sv_cheats.
 #include <SDL_main.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <limits.h>
@@ -39,6 +42,24 @@ static void read_launch_file(const char *bundle) {
         if (line[0] && line[0] != '#') push(line);
     }
     fclose(file);
+}
+
+static void read_autoexec_file(const char *documents) {
+    char path[PATH_MAX], line[512], plan[1024] = "";
+    snprintf(path, sizeof(path), "%s/ios-autoexec.txt", documents);
+    FILE *file = fopen(path, "r");
+    if (!file) return;
+    while (fgets(line, sizeof(line), file)) {
+        line[strcspn(line, "\r\n")] = 0;
+        char *item = line;
+        while (*item == ' ' || *item == '\t') ++item;
+        if (!*item || *item == '#' || strlen(plan) + strlen(item) + 2 >= sizeof(plan)) continue;
+        snprintf(plan + strlen(plan), sizeof(plan) - strlen(plan), "%s%s", plan[0] ? ";" : "", item);
+    }
+    fclose(file);
+    if (!plan[0]) return;
+    setenv("P2_IOS_AUTOEXEC", plan, 0);
+    fprintf(stderr, "[ios] ios-autoexec.txt : %s\n", getenv("P2_IOS_AUTOEXEC"));
 }
 
 // Données du jeu copiées dans Documents (game, prep, linux : ~11,5 Go) :
@@ -140,6 +161,7 @@ int main(int argc, char **argv) {
         char documents[PATH_MAX];
         snprintf(documents, sizeof(documents), "%s/Documents", getenv("HOME"));
         mkdir(documents, 0755);
+        read_autoexec_file(documents);
         static const struct { const char *option, *folder; int create; } defaults[] = {
             {"--user-dir", NULL, 1}, {"--images", "prep", 0},
             {"--game-dir", "game", 0}, {"--linux-root", "linux", 0}};
