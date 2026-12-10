@@ -1622,6 +1622,18 @@ NATIVE_OVERRIDES = {
     # partie, sv.edicts est déjà à zéro alors que des entités appellent encore
     # NetworkStateChanged : l'adresse calculée part dans le vide (voir native.c).
     ('engine.so', 0x586930): ('rt_native_change_accessor', 'CHANGE_ACCESSOR', CHANGE_ACCESSOR),
+    # Coroutines de vstdlib (L4D2, appelées par le système de jobs de
+    # matchmaking.so) : l'implémentation de Valve reprend une coroutine par
+    # longjmp dans des frames déjà retournées, ce que nonlocal.c ne peut pas
+    # faire. runtime/coroutine.c leur donne un thread hôte chacune.
+    ('libvstdlib.so', 0xc8b0): ('rt_native_coroutine_create', 'COROUTINE', '5589e5565383ec10'),
+    ('libvstdlib.so', 0xcc60): ('rt_native_coroutine_continue', 'COROUTINE', '5589e583ec188b450c'),
+    ('libvstdlib.so', 0xc580): ('rt_native_coroutine_yield', 'COROUTINE', '5589e557565383ec2c'),
+    ('libvstdlib.so', 0xccc0): ('rt_native_coroutine_cancel', 'COROUTINE', '5589e583ec18e8b5f5ffff'),
+    ('libvstdlib.so', 0xc540): ('rt_native_coroutine_is_active', 'COROUTINE', '5589e583ec08e835fdffff'),
+    ('libvstdlib.so', 0xc560): ('rt_native_coroutine_current', 'COROUTINE', '5589e583ec08e815fdffff'),
+    ('libvstdlib.so', 0xc870): ('rt_native_coroutine_stack_depth', 'COROUTINE', '5589e583ec08e805faffff'),
+    ('libvstdlib.so', 0xcc90): ('rt_native_coroutine_debug_break', 'COROUTINE', '5589e583ec188b4508'),
 }
 
 

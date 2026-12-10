@@ -14,6 +14,7 @@
 #include "power_ios.h"
 
 extern uint32_t rt_vm_mapped_bytes(void);
+extern uint64_t rt_gl_mirror_bytes(void);   // runtime/gl.c : miroirs invités des tampons mappés
 
 enum { POWER_SAVE_FPS = 30 };
 static _Atomic int cap;   // 0 : pas encore calculé
@@ -167,11 +168,12 @@ void rt_ios_log_memory(const char *tag) {
     atomic_store_explicit(&mem_high, high, memory_order_relaxed);
     fprintf(stderr,
             "[ios] memory (%s): footprint=%.1f MiB, available=%.1f MiB, guest_mmap=%.1f MiB, "
-            "gl_tex=%.1f MiB, gl_comp=%.1f MiB, gl_buf=%.1f MiB\n",
+            "gl_tex=%.1f MiB, gl_comp=%.1f MiB, gl_buf=%.1f MiB, gl_mirror=%.1f MiB\n",
             tag ? tag : "tick", footprint_mb, avail_mb, guest_mmap_mb,
             (double)gl_tex / (1024.0 * 1024.0),
             (double)gl_comp / (1024.0 * 1024.0),
-            (double)gl_buf / (1024.0 * 1024.0));
+            (double)gl_buf / (1024.0 * 1024.0),
+            (double)rt_gl_mirror_bytes() / (1024.0 * 1024.0));
     if (high || (tag && strstr(tag, "warning"))) log_vm_tags();
     fflush(stderr);
 }

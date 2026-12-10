@@ -12,6 +12,7 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include "env_ios.h"
@@ -691,13 +692,62 @@ static void comp_tex_image_2d(GLenum t, GLint l, GLenum i, GLsizei w, GLsizei h,
         void *tr = traced("glCompressedTexImage2D");
         g4_comp_tex_image_2d_plain = tr ? tr : gl4es_GetProcAddress("glCompressedTexImage2D");
     }
-    if (n > 0) atomic_fetch_add_explicit(&gl_comp_tex_bytes, (uint64_t)n, memory_order_relaxed);
+    // DXT1/3/5 (et sRGB) : gl4es les décompresse en RGBA8 pleine taille
+    // (LIBGL_NODOWNSAMPLING) ; compter ce qu'il garde, pas l'entrée.
+    int dxt = (i >= 0x83F0 && i <= 0x83F3) || (i >= 0x8C4C && i <= 0x8C4F);
+    uint64_t bytes = dxt && w > 0 && h > 0 ? (uint64_t)w * (uint64_t)h * 4u : (n > 0 ? (uint64_t)n : 0);
+    atomic_fetch_add_explicit(&gl_comp_tex_bytes, bytes, memory_order_relaxed);
     g4_comp_tex_image_2d_plain(t, l, i, w, h, b, n, d);
+}
+// gl_buf : octets vivants des buffers (glBufferData remplace la taille du
+// buffer lié à la cible, glDeleteBuffers la retire). togl réalloue ses
+// buffers dynamiques à chaque image (orphaning) : une simple somme des
+// glBufferData croissait de centaines de Mo par seconde.
+static pthread_mutex_t buf_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint32_t *buf_sizes;
+static size_t buf_capacity;
+static void (*g4_get_integerv_plain)(GLenum, GLint *);
+static void (*g4_delete_buffers_plain)(GLsizei, const GLuint *);
+static GLenum buffer_binding_query(GLenum target) {
+    switch (target) {
+    case 0x8892: return 0x8894;   // ARRAY_BUFFER
+    case 0x8893: return 0x8895;   // ELEMENT_ARRAY_BUFFER
+    case 0x88EB: return 0x88ED;   // PIXEL_PACK_BUFFER
+    case 0x88EC: return 0x88EF;   // PIXEL_UNPACK_BUFFER
+    case 0x8F36: return 0x8F36;   // COPY_READ_BUFFER
+    case 0x8F37: return 0x8F37;   // COPY_WRITE_BUFFER
+    case 0x8A11: return 0x8A28;   // UNIFORM_BUFFER
+    default: return 0;
+    }
+}
+static void buffer_size_set(GLuint id, uint32_t size) {
+    pthread_mutex_lock(&buf_lock);
+    if (id >= buf_capacity) {
+        size_t capacity = buf_capacity ? buf_capacity : 1024;
+        while (capacity <= id) capacity *= 2;
+        uint32_t *grown = realloc(buf_sizes, capacity * sizeof(*grown));
+        if (!grown) { pthread_mutex_unlock(&buf_lock); return; }
+        memset(grown + buf_capacity, 0, (capacity - buf_capacity) * sizeof(*grown));
+        buf_sizes = grown; buf_capacity = capacity;
+    }
+    int64_t delta = (int64_t)size - (int64_t)buf_sizes[id];
+    buf_sizes[id] = size;
+    pthread_mutex_unlock(&buf_lock);
+    atomic_fetch_add_explicit(&gl_buf_bytes, (uint64_t)delta, memory_order_relaxed);
 }
 static void buffer_data(GLenum t, GLsizeiptr s, const void *d, GLenum u) {
     if (!g4_buffer_data_plain) g4_buffer_data_plain = gl4es_GetProcAddress("glBufferData");
-    if (s > 0) atomic_fetch_add_explicit(&gl_buf_bytes, (uint64_t)s, memory_order_relaxed);
+    if (!g4_get_integerv_plain) g4_get_integerv_plain = gl4es_GetProcAddress("glGetIntegerv");
+    GLenum query = buffer_binding_query(t);
+    GLint bound = 0;
+    if (query && g4_get_integerv_plain) g4_get_integerv_plain(query, &bound);
+    if (bound > 0) buffer_size_set((GLuint)bound, s > 0 && s < 0xffffffff ? (uint32_t)s : 0);
     g4_buffer_data_plain(t, s, d, u);
+}
+static void delete_buffers(GLsizei n, const GLuint *ids) {
+    if (!g4_delete_buffers_plain) g4_delete_buffers_plain = gl4es_GetProcAddress("glDeleteBuffers");
+    for (GLsizei k = 0; ids && k < n; ++k) if (ids[k]) buffer_size_set(ids[k], 0);
+    g4_delete_buffers_plain(n, ids);
 }
 
 static void tex_image_2d(GLenum t, GLint l, GLint i, GLsizei w, GLsizei h, GLint b, GLenum f, GLenum ty, const void *d) {
@@ -771,6 +821,7 @@ void *rt_host_gl_symbol(void *library, const char *name) {
         {"glTexImage2D", (void *)tex_image_2d}, {"glTexSubImage2D", (void *)tex_sub_image_2d},
         {"glCompressedTexImage2D", (void *)comp_tex_image_2d}, {"glCompressedTexImage2DARB", (void *)comp_tex_image_2d},
         {"glBufferData", (void *)buffer_data}, {"glBufferDataARB", (void *)buffer_data},
+        {"glDeleteBuffers", (void *)delete_buffers}, {"glDeleteBuffersARB", (void *)delete_buffers},
         {"glTexSubImage3D", (void *)tex_sub_image_3d}, {"glTexSubImage3DEXT", (void *)tex_sub_image_3d},
         {"glCheckFramebufferStatusEXT", (void *)check_framebuffer_status},
     };

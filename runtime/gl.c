@@ -21,6 +21,7 @@
 #include "host_gl.h"   // OpenGL.framework (macOS) ou gl4es (iOS)
 #include <dlfcn.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 
 #define GL_SYNC_KIND 0x474c5359u  // 'GLSY'
@@ -601,14 +602,24 @@ static int host_still_mapped(uint32_t target) {
     GLint mapped = 0; glGetBufferParameteriv(target, GL_BUFFER_MAPPED, &mapped); return mapped;
 }
 
+// Octets invités tenus par les miroirs (journal mémoire iOS, rt_gl_mirror_bytes).
+static _Atomic uint64_t mirror_bytes;
+uint64_t rt_gl_mirror_bytes(void) { return atomic_load_explicit(&mirror_bytes, memory_order_relaxed); }
+static void mirror_release(Mirror *m) {
+    if (m->guest) atomic_fetch_sub_explicit(&mirror_bytes, m->capacity, memory_order_relaxed);
+    rt_free(m->guest);
+    m->guest = 0; m->capacity = 0;
+}
+
 // Mappage hôte réussi de [offset, offset+length) : miroir invité.
 static uint32_t mirror_map(CPU *c, uint32_t target, void *host, uint64_t length, int copy_in, int writable, int explicit_flush) {
     uint32_t name = bound_buffer(target);
     Mirror *m = name ? find_mirror(current_share(), name, 1) : NULL;
     if (!m || length > UINT32_MAX) { glUnmapBufferARB(target); rt_trap(c, c->eip, "glMapBuffer : tampon hôte non suivi par le pont"); }
     if (m->capacity < length || !m->guest) {
-        rt_free(m->guest);
+        mirror_release(m);
         m->guest = rt_alloc((uint32_t)(length ? length : 1)); m->capacity = m->guest ? (uint32_t)length : 0;
+        atomic_fetch_add_explicit(&mirror_bytes, m->capacity, memory_order_relaxed);
         if (!m->guest) { glUnmapBufferARB(target); rt_trap(c, c->eip, "glMapBuffer : mémoire invitée épuisée"); }
     }
     if (copy_in && length) memcpy(GPTR(m->guest), host, length);
@@ -650,11 +661,19 @@ int rt_gl_manual_glMapBufferRange(CPU *c, void *fn) {
 int rt_gl_manual_glUnmapBuffer(CPU *c, void *fn) {
     uint32_t target = rt_arg32(c, 0);
     Mirror *m = mapped_mirror(target);
+    int release = 0;
     if (m) {
         if (m->writable && !m->explicit_flush && m->length) memcpy(m->host, GPTR(m->guest), m->length);
         m->mapped = 0; m->host = NULL;
+        // Tampon statique (géométrie des modèles et de la carte, rempli une
+        // fois) : son miroir ne resservira pas, le garder doublerait en
+        // mémoire invitée toute la géométrie déjà copiée côté GL.
+        GLint usage = 0;
+        if (m->capacity >= 64 * 1024) glGetBufferParameteriv(target, GL_BUFFER_USAGE, &usage);
+        release = usage == GL_STATIC_DRAW;
     }
     c->eax = (uint8_t)((GLboolean (*)(GLenum))fn)(target);
+    if (release) mirror_release(m);
     return 1;
 }
 
@@ -700,7 +719,7 @@ int rt_gl_manual_glDeleteBuffersARB(CPU *c, void *fn) {
         for (Mirror **p = mirror_bucket(share, name); *p; p = &(*p)->next) {
             if ((*p)->share != share || (*p)->name != name || !name) continue;
             Mirror *dead = *p; *p = dead->next;
-            rt_free(dead->guest); free(dead);  // GL démappe implicitement un tampon supprimé
+            mirror_release(dead); free(dead);  // GL démappe implicitement un tampon supprimé
             break;
         }
     }
