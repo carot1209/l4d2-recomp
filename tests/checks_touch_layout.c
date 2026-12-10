@@ -92,7 +92,8 @@ RT_CHECK(ios_touch_layout_hl2_has_every_command) {
         RT_TOUCH_FIRE, RT_TOUCH_ALT_FIRE, RT_TOUCH_RELOAD, RT_TOUCH_USE, RT_TOUCH_JUMP, RT_TOUCH_CROUCH,
         RT_TOUCH_SPRINT, RT_TOUCH_FLASHLIGHT, RT_TOUCH_WEAPON_PREV, RT_TOUCH_WEAPON_NEXT, RT_TOUCH_PAUSE,
         RT_TOUCH_QUICKSAVE, RT_TOUCH_LOOK_MODE};
-    for (size_t i = 0; i < sizeof(wanted) / sizeof(*wanted); ++i) assert(seen[wanted[i]] == 1);
+    for (size_t i = 0; i < sizeof(wanted) / sizeof(*wanted); ++i)
+        assert(seen[wanted[i]] == (wanted[i] == RT_TOUCH_FIRE ? 2 : 1));   // tir : un par pouce
     assert(!seen[RT_TOUCH_FLAG_ERROR]);
     // Sprint et accroupi en bascule ; les tirs visent en glissant.
     for (int i = 0; i < n; ++i) {

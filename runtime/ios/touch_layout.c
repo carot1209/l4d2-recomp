@@ -58,6 +58,11 @@ static const rt_touch_button hl2[] = {
     // En haut à gauche, après le compteur d'images : le coin bas gauche
     // cacherait la santé du HUD.
     {RT_TOUCH_LOOK_MODE, "r.joystick.fill", RT_TOUCH_INK, 0, 0, 170, EDGE, SMALL, 0},
+    // Second tir pour le pouce gauche, en haut à gauche sous le compteur
+    // d'images et au-dessus du sprint : tirer en marchant sans lâcher la
+    // visée. Dernier de la table : les réglages déjà enregistrés du premier
+    // tir (clé « fire ») restent les siens, celui-ci est « fire.1 ».
+    {RT_TOUCH_FIRE, "scope", RT_TOUCH_RED, 0, 0, 110, 100, 60, RT_TOUCH_AIM},
 };
 
 const rt_touch_button *rt_touch_layout(rt_ios_layout layout, int *count) {
