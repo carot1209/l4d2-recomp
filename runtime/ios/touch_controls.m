@@ -72,7 +72,7 @@ enum { MOUSE_LEFT = RT_TOUCH_FIRE, MOUSE_RIGHT = RT_TOUCH_ALT_FIRE, ACTION_COUNT
 // index : rang dans la disposition du jeu (réglages du joueur) ; userHidden : masqué par le joueur
 // (affiché seulement dans l'éditeur de disposition).
 typedef struct { Action action; NSString *symbol; UIColor *color; CGPoint at; CGFloat size; unsigned flags; int index; BOOL userHidden; } Button;
-enum { MAX_BUTTONS = 16 };
+enum { MAX_BUTTONS = 20 };
 
 // Manette virtuelle : deux axes seulement (stick gauche), aucun bouton, pour
 // qu'elle ne porte aucune autre commande que le déplacement. Pour un jeu à
@@ -655,6 +655,9 @@ static const CFTimeInterval kQuickLoadHold = 0.5;
     case RT_TOUCH_CROUCH: button = SDL_CONTROLLER_BUTTON_LEFTSHOULDER; break;
     case RT_TOUCH_FLASHLIGHT: button = SDL_CONTROLLER_BUTTON_DPAD_UP; break;
     case RT_TOUCH_WEAPON_PREV: case RT_TOUCH_WEAPON_NEXT: button = SDL_CONTROLLER_BUTTON_Y; break;
+    case RT_TOUCH_SLOT_THROWABLE: button = SDL_CONTROLLER_BUTTON_DPAD_LEFT; break;
+    case RT_TOUCH_SLOT_MEDKIT: button = SDL_CONTROLLER_BUTTON_DPAD_RIGHT; break;
+    case RT_TOUCH_SLOT_PILLS: button = SDL_CONTROLLER_BUTTON_DPAD_DOWN; break;
     default: return NO;
     }
     if (trigger >= 0) SDL_JoystickSetVirtualAxis(pad, trigger, down ? SDL_JOYSTICK_AXIS_MAX : SDL_JOYSTICK_AXIS_MIN);
@@ -683,6 +686,9 @@ static const CFTimeInterval kQuickLoadHold = 0.5;
     case RT_TOUCH_QUICKSAVE: [self quickSave:down]; break;
     case RT_TOUCH_WEAPON_PREV: if (down) [self wheel:1]; break;
     case RT_TOUCH_WEAPON_NEXT: if (down) [self wheel:-1]; break;
+    case RT_TOUCH_SLOT_THROWABLE: [self key:SDL_SCANCODE_3 down:down]; break;
+    case RT_TOUCH_SLOT_MEDKIT: [self key:SDL_SCANCODE_4 down:down]; break;
+    case RT_TOUCH_SLOT_PILLS: [self key:SDL_SCANCODE_5 down:down]; break;
     default: break;
     }
 }
@@ -779,6 +785,7 @@ static UIImage *icon_image(NSString *symbol, CGFloat point_size) {
         const rt_touch_button *t = &layout[i];
         if ((t->flags & RT_TOUCH_PORTAL) && !portal_buttons()) continue;
         if ((t->flags & RT_TOUCH_DATASET) && !rt_ios_backtap_dataset_on()) continue;
+        if ((t->flags & RT_TOUCH_PAD) && !rt_ios_current_game()->pad_buttons) continue;
         BOOL userHidden = overrides[i].hidden != 0;
         if (userHidden && !editing) continue;   // masqué par le joueur : visible dans l'éditeur seulement
         double cx, cy, size;
@@ -1465,6 +1472,9 @@ static NSString *action_label(Action action) {
     case RT_TOUCH_WEAPON_PREV: return @"Vũ khí trước";
     case RT_TOUCH_WEAPON_NEXT: return @"Vũ khí sau";
     case RT_TOUCH_QUICKSAVE: return @"Lưu nhanh";
+    case RT_TOUCH_SLOT_THROWABLE: return @"Bom / lựu đạn";
+    case RT_TOUCH_SLOT_MEDKIT: return @"Hộp cứu thương";
+    case RT_TOUCH_SLOT_PILLS: return @"Thuốc";
     default: return @"Nút";
     }
 }

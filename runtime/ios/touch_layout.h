@@ -19,6 +19,11 @@ typedef enum {
     RT_TOUCH_WEAPON_PREV,   // molette vers le haut (invprev)
     RT_TOUCH_WEAPON_NEXT,   // molette vers le bas (invnext)
     RT_TOUCH_QUICKSAVE,     // F6 (save quick)
+    // L4D2 : emplacements d'inventaire, croix de la manette (360controller.cfg :
+    // gauche slot3, droite slot4, bas slot5), touches 3/4/5 sans manette.
+    RT_TOUCH_SLOT_THROWABLE, // grenade, cocktail Molotov, bombe artisanale
+    RT_TOUCH_SLOT_MEDKIT,    // trousse de soins, défibrillateur
+    RT_TOUCH_SLOT_PILLS,     // analgésiques, adrénaline
     RT_TOUCH_ACTION_COUNT
 } rt_touch_action;
 
@@ -29,6 +34,7 @@ enum {
     RT_TOUCH_DATASET = 2,   // seulement avec le jeu de données des tapes au dos
     RT_TOUCH_TOGGLE = 4,    // un appui enfonce, le suivant relâche (allumé tant qu'enfoncé)
     RT_TOUCH_AIM = 8,       // le doigt qui le tient tourne aussi la caméra en glissant
+    RT_TOUCH_PAD = 16,      // seulement pour un jeu à boutons de manette (pad_buttons : L4D2)
 };
 
 // Centre : coin de la zone sûre + fraction (ax, ay) de sa taille + décalage

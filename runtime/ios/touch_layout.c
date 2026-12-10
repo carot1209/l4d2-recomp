@@ -63,6 +63,12 @@ static const rt_touch_button hl2[] = {
     // visée. Dernier de la table : les réglages déjà enregistrés du premier
     // tir (clé « fire ») restent les siens, celui-ci est « fire.1 ».
     {RT_TOUCH_FIRE, "scope", RT_TOUCH_RED, 0, 0, 110, 100, 60, RT_TOUCH_AIM},
+    // L4D2 seulement : objets de l'inventaire (bombe, trousse, pilules), en
+    // rangée au-dessus du saut et du rechargement, à droite comme leurs icônes
+    // dans le HUD du jeu.
+    {RT_TOUCH_SLOT_THROWABLE, "flame.fill", RT_TOUCH_INK, 1, .19f, -128, 0, 44, RT_TOUCH_PAD},
+    {RT_TOUCH_SLOT_MEDKIT, "cross.case.fill", RT_TOUCH_INK, 1, .19f, -80, 0, 44, RT_TOUCH_PAD},
+    {RT_TOUCH_SLOT_PILLS, "pills.fill", RT_TOUCH_INK, 1, .19f, -32, 0, 44, RT_TOUCH_PAD},
 };
 
 const rt_touch_button *rt_touch_layout(rt_ios_layout layout, int *count) {
@@ -112,7 +118,8 @@ float rt_touch_step_scale(float scale, int steps) {
 
 static const char *const action_names[RT_TOUCH_ACTION_COUNT] = {
     "jump", "crouch", "use", "pause", "fire", "alt_fire", "look_mode", "flag_error",
-    "reload", "sprint", "flashlight", "weapon_prev", "weapon_next", "quicksave"};
+    "reload", "sprint", "flashlight", "weapon_prev", "weapon_next", "quicksave",
+    "slot_throwable", "slot_medkit", "slot_pills"};
 
 int rt_touch_button_key(rt_ios_layout layout, int index, char *out, unsigned long size) {
     int count;

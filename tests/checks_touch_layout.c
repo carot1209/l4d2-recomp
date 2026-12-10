@@ -47,7 +47,7 @@ RT_CHECK(ios_touch_layout_fits_the_screen) {
     for (int layout = RT_IOS_LAYOUT_PORTAL2; layout <= RT_IOS_LAYOUT_HL2; ++layout) {
         int n;
         const rt_touch_button *b = rt_touch_layout((rt_ios_layout)layout, &n);
-        assert(n > 0 && n <= 16);   // MAX_BUTTONS de touch_controls.m
+        assert(n > 0 && n <= 20);   // MAX_BUTTONS de touch_controls.m
         for (size_t a = 0; a < sizeof(areas) / sizeof(*areas); ++a) {
             double x = areas[a].x, y = areas[a].y, w = areas[a].w, h = areas[a].h;
             // Coin du compteur d'images (fpsCorner de touch_controls.m, « OPENGL »/« 000 FPS ») :
@@ -91,7 +91,7 @@ RT_CHECK(ios_touch_layout_hl2_has_every_command) {
     static const rt_touch_action wanted[] = {
         RT_TOUCH_FIRE, RT_TOUCH_ALT_FIRE, RT_TOUCH_RELOAD, RT_TOUCH_USE, RT_TOUCH_JUMP, RT_TOUCH_CROUCH,
         RT_TOUCH_SPRINT, RT_TOUCH_FLASHLIGHT, RT_TOUCH_WEAPON_PREV, RT_TOUCH_WEAPON_NEXT, RT_TOUCH_PAUSE,
-        RT_TOUCH_QUICKSAVE, RT_TOUCH_LOOK_MODE};
+        RT_TOUCH_QUICKSAVE, RT_TOUCH_LOOK_MODE, RT_TOUCH_SLOT_THROWABLE, RT_TOUCH_SLOT_MEDKIT, RT_TOUCH_SLOT_PILLS};
     for (size_t i = 0; i < sizeof(wanted) / sizeof(*wanted); ++i)
         assert(seen[wanted[i]] == (wanted[i] == RT_TOUCH_FIRE ? 2 : 1));   // tir : un par pouce
     assert(!seen[RT_TOUCH_FLAG_ERROR]);
@@ -130,7 +130,7 @@ RT_CHECK(ios_touch_layout_player_overrides) {
     for (int layout = RT_IOS_LAYOUT_PORTAL2; layout <= RT_IOS_LAYOUT_HL2; ++layout) {
         int n;
         const rt_touch_button *b = rt_touch_layout((rt_ios_layout)layout, &n);
-        char keys[16][32];
+        char keys[20][32];
         for (int i = 0; i < n; ++i) {
             assert(rt_touch_button_key((rt_ios_layout)layout, i, keys[i], sizeof(keys[i])));
             for (int j = 0; j < i; ++j) assert(strcmp(keys[i], keys[j]));
