@@ -50,3 +50,20 @@ double rt_touch_look_rest(rt_ios_layout layout);
 double rt_touch_stick_rest(rt_ios_layout layout, int right, int split);
 // Centre d'un bouton dans la zone (x, y, w, h).
 void rt_touch_place(const rt_touch_button *b, double x, double y, double w, double h, double *cx, double *cy);
+
+// Réglages du joueur pour un bouton (éditeur de disposition de touch_controls.m) :
+// centre déplacé (moved : fx, fy en fraction de la zone sûre), échelle propre
+// (0 : 1), masqué.
+typedef struct { float fx, fy, scale; int moved, hidden; } rt_touch_override;
+// Centre et diamètre d'un bouton avec le réglage du joueur (o : NULL pour aucun)
+// et l'échelle de tous les boutons (scale), le bouton restant entier dans la zone.
+void rt_touch_place_custom(const rt_touch_button *b, const rt_touch_override *o, double scale,
+                           double x, double y, double w, double h, double *cx, double *cy, double *size);
+// Centre (points) -> fraction de la zone, bornée à [0, 1].
+void rt_touch_fraction(double cx, double cy, double x, double y, double w, double h, float *fx, float *fy);
+// Échelle propre d'un bouton après n crans de -/+ (pas de 0,1, de 0,5 à 2).
+float rt_touch_step_scale(float scale, int steps);
+// Nom stable du bouton d'indice index de cette disposition (clé d'enregistrement) :
+// nom de l'action, suivi de « .n » pour la n-ième occurrence de la même action (n > 0).
+// Renvoie 0 si l'indice est hors de la disposition.
+int rt_touch_button_key(rt_ios_layout layout, int index, char *out, unsigned long size);

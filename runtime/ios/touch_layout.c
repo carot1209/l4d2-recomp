@@ -2,6 +2,7 @@
 #include "touch_layout.h"
 #include <math.h>
 #include <stddef.h>
+#include <stdio.h>
 
 // Tailles de touch_controls.m : bouton 54 pt, portail 60 pt, petits boutons
 // des coins aux trois quarts (40,5 pt), à 0,45 bouton du bord.
@@ -77,4 +78,45 @@ double rt_touch_stick_rest(rt_ios_layout layout, int right, int split) {
 void rt_touch_place(const rt_touch_button *b, double x, double y, double w, double h, double *cx, double *cy) {
     *cx = x + w * b->ax + b->ox;
     *cy = y + h * b->ay + b->oy;
+}
+
+void rt_touch_place_custom(const rt_touch_button *b, const rt_touch_override *o, double scale,
+                           double x, double y, double w, double h, double *cx, double *cy, double *size) {
+    double own = o && o->scale > 0 ? o->scale : 1;
+    double s = b->size * (scale > 0 ? scale : 1) * own;
+    s = fmin(fmax(s, 24), fmin(140, fmin(w, h)));
+    if (o && o->moved) { *cx = x + w * o->fx; *cy = y + h * o->fy; }
+    else rt_touch_place(b, x, y, w, h, cx, cy);
+    // Entier dans la zone : un bouton agrandi au bord, ou une zone plus petite
+    // que celle où il a été placé (autre appareil, rotation).
+    *cx = fmin(fmax(*cx, x + s / 2), x + w - s / 2);
+    *cy = fmin(fmax(*cy, y + s / 2), y + h - s / 2);
+    *size = s;
+}
+
+void rt_touch_fraction(double cx, double cy, double x, double y, double w, double h, float *fx, float *fy) {
+    *fx = (float)fmin(1, fmax(0, w > 0 ? (cx - x) / w : .5));
+    *fy = (float)fmin(1, fmax(0, h > 0 ? (cy - y) / h : .5));
+}
+
+float rt_touch_step_scale(float scale, int steps) {
+    double s = (scale > 0 ? scale : 1) + .1 * steps;
+    s = fmin(2, fmax(.5, s));
+    return (float)(round(s * 10) / 10);
+}
+
+static const char *const action_names[RT_TOUCH_ACTION_COUNT] = {
+    "jump", "crouch", "use", "pause", "fire", "alt_fire", "look_mode", "flag_error",
+    "reload", "sprint", "flashlight", "weapon_prev", "weapon_next", "quicksave"};
+
+int rt_touch_button_key(rt_ios_layout layout, int index, char *out, unsigned long size) {
+    int count;
+    const rt_touch_button *b = rt_touch_layout(layout, &count);
+    if (index < 0 || index >= count || !size) return 0;
+    int rank = 0;
+    for (int i = 0; i < index; ++i) rank += b[i].action == b[index].action;
+    const char *name = action_names[b[index].action];
+    if (rank) snprintf(out, size, "%s.%d", name, rank);
+    else snprintf(out, size, "%s", name);
+    return 1;
 }

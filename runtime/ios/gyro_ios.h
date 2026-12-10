@@ -7,6 +7,13 @@
 // jeu) et qu'un capteur existe ; sinon rt_ios_gyro_available rend 0.
 void rt_ios_gyro_start(int on_by_default);
 int rt_ios_gyro_available(void);
+// Crée le capteur même si la visée était coupée au lancement (panneau ⚙️ de
+// touch_controls.m) ; sans effet s'il existe déjà.
+void rt_ios_gyro_create(void);
+// Vitesse (multiplicateur de RT_GYRO_COUNTS_PER_RAD), en cours de partie ;
+// rt_ios_gyro_speed rend la valeur en vigueur (P2_GYRO_SPEED au départ).
+void rt_ios_gyro_set_speed(double speed);
+double rt_ios_gyro_speed(void);
 // Capteurs en marche ou arrêtés (thread principal).
 void rt_ios_gyro_run(int on);
 // Orientation de l'écran : +1, -1 ou 0 (comme les tapes au dos).

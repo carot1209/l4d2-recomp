@@ -53,6 +53,7 @@
 #include "env_ios.h"
 #include "fps_overlay.h"
 #include "game_ios.h"
+#include "gyro_aim.h"
 #include "gyro_ios.h"
 #include "touch_layout.h"
 #include "touch_test.h"
@@ -68,7 +69,9 @@ int rt_ios_move_response(void);
 typedef enum { ROLE_MOVE, ROLE_LOOK, ROLE_BUTTON } Role;
 typedef rt_touch_action Action;
 enum { MOUSE_LEFT = RT_TOUCH_FIRE, MOUSE_RIGHT = RT_TOUCH_ALT_FIRE, ACTION_COUNT = RT_TOUCH_ACTION_COUNT };
-typedef struct { Action action; NSString *symbol; UIColor *color; CGPoint at; CGFloat size; unsigned flags; } Button;
+// index : rang dans la disposition du jeu (réglages du joueur) ; userHidden : masqué par le joueur
+// (affiché seulement dans l'éditeur de disposition).
+typedef struct { Action action; NSString *symbol; UIColor *color; CGPoint at; CGFloat size; unsigned flags; int index; BOOL userHidden; } Button;
 enum { MAX_BUTTONS = 16 };
 
 // Manette virtuelle : deux axes seulement (stick gauche), aucun bouton, pour
@@ -124,10 +127,10 @@ static const CGFloat kButtonSize = 54;   // boutons : touch_layout.c
 static const float kStickLook = 90;      // comptes de souris par image, stick à fond (≈ 360°/s à la sensibilité 3 du jeu)
 static const float kTrackpadLook = 3.5f; // comptes de souris par point de glissement
 static NSString *const kTrackpadKey = @"P2TouchTrackpad";
+static float look_speed_value;   // réglable en partie (panneau ⚙️)
 static float look_speed(void) {
-    static float speed;
-    if (!speed) speed = rt_ios_env_float("P2_TOUCH_LOOK", 1, 1e-6f);   // > 0
-    return speed;
+    if (!look_speed_value) look_speed_value = rt_ios_env_float("P2_TOUCH_LOOK", 1, 1e-6f);   // > 0
+    return look_speed_value;
 }
 
 // Accélération du trackpad : gain 1 sous P2_TOUCH_ACCEL_LOW pt/s (visée fine
@@ -169,14 +172,22 @@ static float trackpad_gain(double speed) {
 // d'avance (en partie, au plus une fois par seconde, et après chaque tir) :
 // sans cela, la première vibration part avec un retard.
 static UIImpactFeedbackGenerator *haptic;
+static int haptic_wanted = -1;   // -1 : pas encore décidé
+// Par défaut Portal 2 seulement (P2_HAPTICS, Réglages) : ailleurs le tir est
+// tenu ; le panneau ⚙️ l'active pour tous (clé haptics_key).
+static int haptic_default(void) {
+    return rt_ios_current_game()->layout == RT_IOS_LAYOUT_PORTAL2 && rt_ios_env_flag("P2_HAPTICS", 1);
+}
+static NSString *haptics_key(void) {
+    return rt_ios_current_game()->layout == RT_IOS_LAYOUT_PORTAL2 ? @"P2Haptics" : @"P2TouchFireHaptics";
+}
+static void haptic_set(int on) { haptic_wanted = on; if (!on) haptic = nil; }
 static void haptic_prepare(void) {
-    static int wanted = -1;
-    if (wanted < 0) {
-        // Portal 2 seulement : HL2 n'a pas ce réglage (tir tenu, pas de portails).
-        wanted = rt_ios_current_game()->layout == RT_IOS_LAYOUT_PORTAL2 && rt_ios_env_flag("P2_HAPTICS", 1);
-        fprintf(stderr, "[ios] vibration au tir : %s\n", wanted ? "oui" : "non");
+    if (haptic_wanted < 0) {
+        haptic_wanted = haptic_default();
+        fprintf(stderr, "[ios] vibration au tir : %s\n", haptic_wanted ? "oui" : "non");
     }
-    if (!wanted) return;
+    if (!haptic_wanted) return;
     if (!haptic) haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
     [haptic prepare];
 }
@@ -266,6 +277,23 @@ typedef struct { long taps, fixes, reported; CGRect area; int fps, metal, lit; }
     BOOL cancelling;              // touchesCancelled : relâchement sans effet (pas de sauvegarde)
     CALayer *fpsLayer;        // compteur d'images (bitmap de la taille de son cadre)
     FpsKey fpsKey;            // ce qu'il montre : redessiné seulement quand cela change
+    // Panneau ⚙️ (réglages en partie, appliqués et enregistrés tout de suite) et
+    // éditeur de disposition (boutons déplacés, agrandis ou masqués par le joueur).
+    UIButton *gear;
+    UIView *panel;
+    NSMutableDictionary<NSNumber *, UILabel *> *panelLabels;
+    NSMutableDictionary<NSNumber *, NSString *> *panelTitles;
+    float buttonScale, buttonOpacity;   // tous les boutons (1, 1 : d'origine)
+    BOOL crouchToggle, gyroOn, gyroInvert;
+    rt_touch_override overrides[MAX_BUTTONS];   // par rang dans la disposition du jeu
+    BOOL editing;
+    UIView *editBar;
+    UILabel *editName;
+    UIButton *editMinus, *editPlus, *editHide, *editReset;
+    int editSelected;         // rang du bouton choisi (-1 : aucun)
+    UITouch *editTouch;       // doigt qui déplace ce bouton
+    CGPoint editGrab;         // décalage doigt -> centre du bouton
+    CFTimeInterval resetArmedAt;   // « Mặc định » : second appui attendu jusqu'à +3 s
 }
 
 - (instancetype)initWithWindow:(SDL_Window *)sdlWindow host:(UIView *)hostView {
@@ -285,7 +313,9 @@ typedef struct { long taps, fixes, reported; CGRect area; int fps, metal, lit; }
         fpsHidden = !rt_ios_env_flag("P2_SHOW_FPS", 1);   // posée par les Réglages (runtime/ios/settings.c)
         rt_ios_backtap_start();
         rt_ios_gyro_start(rt_ios_current_game()->layout == RT_IOS_LAYOUT_HL2);
+        [self loadPreferences];
         [self setupLayers];
+        [self setupGear];
         __weak P2TouchControls *weakSelf = self;
         // Fin de chaque passage de la boucle (SDL la fait tourner à chaque
         // lecture d'événements) : les touchers de ce passage sont affichés d'un coup.
@@ -340,12 +370,15 @@ typedef struct { long taps, fixes, reported; CGRect area; int fps, metal, lit; }
         if (menu) [self releaseAll];
         [self setNeedsRender];
     }
+    // Menu du jeu ou app quittée : panneau et éditeur fermés (la surcouche s'efface).
+    if (menu && editing) [self stopEditing];
+    if (menu && panel) [self closeSettings];
     [self updateFPS:now];
     [self syncPad];
     if (pad && rt_ios_move_response() != padResponse) { padResponse = rt_ios_move_response(); [self updateMove]; }
     [self testStep];
     // Capteurs de mouvement : orientation de l'écran lue une fois par image.
-    BOOL playing = !menu && !concealed;   // menu vaut aussi pour l'app quittée
+    BOOL playing = !menu && !concealed && !panel && !editing;   // menu vaut aussi pour l'app quittée
     int orient = rt_ios_backtap_available() || rt_ios_gyro_available() ? [self orientationSign] : 0;
     {   // Diagnostic : ce que les capteurs voient, à chaque changement (les réglages Gyro et Tapes au dos).
         static int last_orient = -99, last_playing = -1;
@@ -412,10 +445,11 @@ typedef struct { long taps, fixes, reported; CGRect area; int fps, metal, lit; }
 - (void)gyroStep:(int)orient playing:(BOOL)playing now:(CFTimeInterval)now {
     if (!rt_ios_gyro_available()) return;
     rt_ios_gyro_set_orient(orient);
-    rt_ios_gyro_run(sensors_wanted(&gyroIdleSince, playing, now));
+    BOOL wanted = sensors_wanted(&gyroIdleSince, playing, now);
+    rt_ios_gyro_run(gyroOn && wanted);   // coupée dans le panneau : capteur arrêté
     double d[2];
     rt_ios_gyro_take(d);
-    if (playing) [self lookBy:(float)d[0] y:(float)d[1]];
+    if (playing && gyroOn) [self lookBy:(float)d[0] y:(float)(gyroInvert ? -d[1] : d[1])];
 }
 // Sauvegarde rapide : un appui court sauvegarde (F6), un appui d'une demi-seconde
 // charge la dernière sauvegarde rapide (F9, « load quick » dans les touches par
@@ -573,7 +607,7 @@ static const CGFloat kSplitSideInset = 20;
 static BOOL portal_buttons(void) { return RT_IOS_ENV_FLAG("P2_PORTAL_BUTTONS", !rt_ios_backtap_available()); }
 // Couleurs et icônes de la surcouche, créées une fois : renderIfNeeded est
 // appelé à chaque mouvement de doigt (jusqu'à 120 fois par seconde).
-static UIColor *blue, *orange, *ink, *icon_tint, *stick_ink, *line_ink, *red, *flag_red;
+static UIColor *blue, *orange, *ink, *icon_tint, *stick_ink, *line_ink, *red, *flag_red, *select_ink;
 static void palette_init(void) {
     if (blue) return;
     blue = [UIColor colorWithRed:.16 green:.55 blue:1 alpha:.6]; orange = [UIColor colorWithRed:1 green:.55 blue:.05 alpha:.6];
@@ -582,6 +616,7 @@ static void palette_init(void) {
     ink = [UIColor colorWithWhite:0 alpha:.35];   // fond sombre : icônes lisibles sur un mur clair
     icon_tint = [UIColor colorWithWhite:1 alpha:.85];
     stick_ink = [UIColor colorWithWhite:1 alpha:.3]; line_ink = [UIColor colorWithWhite:1 alpha:.45];
+    select_ink = [UIColor colorWithRed:1 green:.85 blue:.2 alpha:1];   // bouton choisi dans l'éditeur
 }
 // Bitmap transparent de cette taille (points), à l'échelle de l'écran.
 static UIImage *render_bitmap(CGSize size, void (^draw)(CGContextRef c)) {
@@ -622,14 +657,19 @@ static UIImage *icon_image(NSString *symbol, CGFloat point_size) {
         const rt_touch_button *t = &layout[i];
         if ((t->flags & RT_TOUCH_PORTAL) && !portal_buttons()) continue;
         if ((t->flags & RT_TOUCH_DATASET) && !rt_ios_backtap_dataset_on()) continue;
-        double cx, cy;
-        rt_touch_place(t, CGRectGetMinX(a), CGRectGetMinY(a), a.size.width, a.size.height, &cx, &cy);
+        BOOL userHidden = overrides[i].hidden != 0;
+        if (userHidden && !editing) continue;   // masqué par le joueur : visible dans l'éditeur seulement
+        double cx, cy, size;
+        rt_touch_place_custom(t, &overrides[i], buttonScale, CGRectGetMinX(a), CGRectGetMinY(a), a.size.width, a.size.height,
+                              &cx, &cy, &size);
+        unsigned flags = t->flags;   // accroupi : tenu ou en bascule selon le panneau
+        if (t->action == RT_TOUCH_CROUCH) flags = crouchToggle ? (flags | RT_TOUCH_TOGGLE) : (flags & ~(unsigned)RT_TOUCH_TOGGLE);
         UIColor *color = t->color == RT_TOUCH_BLUE ? blue : t->color == RT_TOUCH_ORANGE ? orange
                        : t->color == RT_TOUCH_RED ? red : t->color == RT_TOUCH_FLAG ? flag_red : ink;
         // Mode de la caméra : l'icône montre le mode actuel.
         NSString *symbol = t->action == RT_TOUCH_LOOK_MODE ? (trackpad ? @"hand.draw.fill" : @"r.joystick.fill")
                          : t->symbol ? @(t->symbol) : nil;
-        b[n++] = (Button){t->action, symbol, color, CGPointMake(cx, cy), t->size, t->flags};
+        b[n++] = (Button){t->action, symbol, color, CGPointMake(cx, cy), (CGFloat)size, flags, i, userHidden};
     }
     return n;
 }
@@ -756,6 +796,23 @@ static void backtap_touches(NSSet<UITouch *> *touches) {
     (void)event;
     concealed = NO;   // un toucher ramène la surcouche cachée pour une manette
     backtap_touches(touches);
+    // Panneau ouvert : un toucher hors de lui le ferme. Ceux de son fond (vide,
+    // textes) remontent aussi jusqu'ici par la chaîne des répondeurs : ignorés.
+    if (panel) {
+        BOOL inside = NO;
+        for (UITouch *t in touches) inside |= CGRectContainsPoint(panel.frame, [t locationInView:self]);
+        if (!inside) [self closeSettings];
+        return;
+    }
+    if (editing) {
+        for (UITouch *t in touches) {
+            CGPoint p = [t locationInView:self];
+            if (editTouch || CGRectContainsPoint(editBar.frame, p)) continue;   // fond de la barre d'outils
+            editTouch = t;
+            [self editBegan:p];
+        }
+        return;
+    }
     for (UITouch *t in touches) {
         P2Finger *f = [P2Finger new];
         f.start = f.at = [t locationInView:self];
@@ -787,6 +844,10 @@ static void backtap_touches(NSSet<UITouch *> *touches) {
 }
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     (void)event;
+    if (editing) {
+        for (UITouch *t in touches) if (t == editTouch) [self editMoved:[t locationInView:self]];
+        return;
+    }
     BOOL changed = NO;   // la surcouche ne dessine que les sticks d'après la position des doigts
     for (UITouch *t in touches) {
         P2Finger *f = [fingers objectForKey:t];
@@ -813,6 +874,10 @@ static void backtap_touches(NSSet<UITouch *> *touches) {
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     (void)event;
     backtap_touches(touches);
+    if (editing) {
+        for (UITouch *t in touches) if (t == editTouch) { editTouch = nil; [self saveOverrides]; }
+        return;
+    }
     for (UITouch *t in touches) {
         P2Finger *f = [fingers objectForKey:t];
         if (f.role == ROLE_BUTTON && !f.toggle) [self action:f.action down:NO];
@@ -949,7 +1014,9 @@ static void set_circle(CAShapeLayer *l, CGFloat diameter) {
 }
 - (void)setNeedsRender { needsRender = YES; }
 - (void)renderIfNeeded {
-    if (!needsRender) return;
+    // Panneau ou éditeur ouverts : la boucle de SDL ne valide pas les transactions
+    // d'UIKit (curseurs, interrupteurs) ; elles partent ici à chaque passage.
+    if (!needsRender) { if (panel || editing) [CATransaction flush]; return; }
     needsRender = NO;
     [CATransaction begin]; [CATransaction setDisableActions:YES];
     [self renderFPS];
@@ -958,6 +1025,7 @@ static void set_circle(CAShapeLayer *l, CGFloat diameter) {
         BOOL hidden = !shown || (right && trackpad);
         stickRing[right].hidden = stickKnob[right].hidden = hidden;
         if (hidden) continue;
+        stickRing[right].opacity = stickKnob[right].opacity = buttonOpacity;
         CGFloat r = self.stickRadius;
         CGPoint origin = [self restingStick:right], knob = origin;
         for (P2Finger *f in fingers.objectEnumerator)
@@ -978,6 +1046,11 @@ static void set_circle(CAShapeLayer *l, CGFloat diameter) {
         if (s != buttonSize[i]) { buttonSize[i] = s; set_circle(l, s); }
         l.position = b[i].at;
         l.fillColor = (held[b[i].action] ? [b[i].color colorWithAlphaComponent:.9] : b[i].color).CGColor;
+        // Éditeur : boutons masqués en transparence, bouton choisi cerclé de jaune.
+        BOOL selected = editing && b[i].index == editSelected;
+        l.opacity = editing ? (b[i].userHidden ? .3f : MAX(buttonOpacity, .7f)) : buttonOpacity;
+        l.strokeColor = (selected ? select_ink : line_ink).CGColor;
+        l.lineWidth = selected ? 3 : 2;
         CALayer *icon = iconLayer[i];
         icon.hidden = !b[i].symbol;
         if (!b[i].symbol) continue;
@@ -993,6 +1066,8 @@ static void set_circle(CAShapeLayer *l, CGFloat diameter) {
                                      round((b[i].at.y - z.height / 2) * scale) / scale);
         icon.position = CGPointMake(corner.x - b[i].at.x, corner.y - b[i].at.y);
     }
+    [self placeGear:shown];
+    if (editBar) editBar.center = [self editBarCenter];
     [CATransaction commit];
     [CATransaction flush];
 }
@@ -1017,6 +1092,372 @@ static void set_circle(CAShapeLayer *l, CGFloat diameter) {
     });
     fpsLayer.contents = (__bridge id)image.CGImage;
     fpsLayer.frame = box;
+}
+
+// ---- panneau ⚙️ et éditeur de disposition ----
+// Réglages du joueur, appliqués en partie et enregistrés tout de suite
+// (NSUserDefaults). Les clés partagées avec l'app Réglages (P2TouchLook,
+// P2TouchTrackpad, P2Gyro, P2GyroSpeed, P2Haptics, P2ShowFPS) y restent
+// cohérentes : settings.c les relit au lancement suivant.
+enum { kTagLook = 1, kTagTrackpad, kTagGyro, kTagGyroSpeed, kTagGyroInvert, kTagScale, kTagOpacity,
+       kTagCrouchToggle, kTagHaptics, kTagFPS };
+static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+- (void)loadPreferences {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    rt_ios_layout layout = rt_ios_current_game()->layout;
+    buttonScale = [d objectForKey:@"P2TouchScale"] ? clampf([d floatForKey:@"P2TouchScale"], .6f, 1.6f) : 1;
+    buttonOpacity = [d objectForKey:@"P2TouchOpacity"] ? clampf([d floatForKey:@"P2TouchOpacity"], .15f, 1) : 1;
+    // Accroupi : en bascule par défaut dans la disposition de HL2 (et L4D2), tenu dans celle de Portal 2.
+    crouchToggle = [d objectForKey:@"P2TouchCrouchToggle"] ? [d boolForKey:@"P2TouchCrouchToggle"] : layout == RT_IOS_LAYOUT_HL2;
+    gyroOn = rt_gyro_enabled(layout == RT_IOS_LAYOUT_HL2) && rt_ios_gyro_available();
+    gyroInvert = [d boolForKey:@"P2GyroInvert"];
+    if ([d objectForKey:haptics_key()] && layout != RT_IOS_LAYOUT_PORTAL2) haptic_wanted = [d boolForKey:haptics_key()];
+    editSelected = -1;
+    [self loadOverrides];
+}
+// Roue dentée, en haut à gauche après le mode de la caméra (HL2) ou à sa place
+// (Portal 2, qui l'a en bas) : jamais masquée ni déplaçable, pour toujours
+// pouvoir revenir aux réglages.
+- (void)setupGear {
+    gear = [UIButton buttonWithType:UIButtonTypeSystem];
+    gear.frame = CGRectMake(0, 0, 40, 36);
+    [gear setImage:[UIImage systemImageNamed:@"gearshape.fill"] forState:UIControlStateNormal];
+    gear.tintColor = [UIColor colorWithWhite:1 alpha:.85];
+    gear.backgroundColor = [UIColor colorWithWhite:0 alpha:.35];
+    gear.layer.cornerRadius = 10;
+    gear.hidden = YES;
+    [gear addTarget:self action:@selector(openSettings) forControlEvents:UIControlEventTouchUpInside];
+    [self addSubview:gear];
+}
+- (void)placeGear:(BOOL)shown {
+    gear.hidden = !shown || editing || panel != nil;
+    if (gear.hidden) return;
+    CGRect a = self.area;
+    CGFloat x = rt_ios_current_game()->layout == RT_IOS_LAYOUT_HL2 ? 222 : 170;
+    gear.center = CGPointMake(CGRectGetMinX(a) + x, CGRectGetMinY(a) + kButtonSize * .45);
+}
+
+- (UIButton *)panelButton:(NSString *)title action:(SEL)action {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    [button setTitle:title forState:UIControlStateNormal];
+    [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    button.titleLabel.font = [UIFont boldSystemFontOfSize:15];
+    button.titleLabel.adjustsFontSizeToFitWidth = YES;
+    button.backgroundColor = [UIColor colorWithWhite:1 alpha:.16];
+    button.layer.cornerRadius = 10;
+    [button.heightAnchor constraintEqualToConstant:40].active = YES;
+    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    return button;
+}
+- (UIStackView *)row:(NSString *)title with:(UIView *)control tag:(NSInteger)tag {
+    UILabel *label = [UILabel new];
+    label.text = title;
+    label.textColor = UIColor.whiteColor;
+    label.font = [UIFont systemFontOfSize:15];
+    label.adjustsFontSizeToFitWidth = YES; label.minimumScaleFactor = .7;
+    [label setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [control setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [control setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    if (tag) { panelLabels[@(tag)] = label; panelTitles[@(tag)] = title; }
+    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[label, control]];
+    row.axis = UILayoutConstraintAxisHorizontal;
+    row.alignment = UIStackViewAlignmentCenter;
+    row.spacing = 12;
+    return row;
+}
+- (UIStackView *)slider:(NSString *)title tag:(NSInteger)tag value:(float)value from:(float)lo to:(float)hi {
+    UISlider *slider = [UISlider new];
+    slider.minimumValue = lo; slider.maximumValue = hi; slider.value = clampf(value, lo, hi);
+    slider.tag = tag;
+    [slider.widthAnchor constraintEqualToConstant:170].active = YES;
+    [slider addTarget:self action:@selector(settingChanged:) forControlEvents:UIControlEventValueChanged];
+    UIStackView *row = [self row:title with:slider tag:tag];
+    [self showValueOf:slider];
+    return row;
+}
+- (UIStackView *)toggle:(NSString *)title tag:(NSInteger)tag value:(BOOL)value {
+    UISwitch *control = [UISwitch new];
+    control.on = value; control.tag = tag;
+    [control addTarget:self action:@selector(settingChanged:) forControlEvents:UIControlEventValueChanged];
+    return [self row:title with:control tag:0];
+}
+// Titre du curseur suivi de sa valeur (× pour les vitesses et la taille, % pour l'opacité).
+- (void)showValueOf:(UISlider *)slider {
+    UILabel *label = panelLabels[@(slider.tag)];
+    NSString *title = panelTitles[@(slider.tag)];
+    if (!label || !title) return;
+    label.text = slider.tag == kTagOpacity ? [NSString stringWithFormat:@"%@: %d%%", title, (int)lroundf(slider.value * 100)]
+                                           : [NSString stringWithFormat:@"%@: %.2f×", title, slider.value];
+}
+- (void)openSettings {
+    if (panel || editing || menu) return;
+    [self releaseAll];
+    CGRect a = self.area;
+    CGFloat width = MIN(480, a.size.width - 40), height = MIN(390, a.size.height - 12);
+    panel = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, height)];
+    panel.backgroundColor = [UIColor colorWithWhite:.07 alpha:.94];
+    panel.layer.cornerRadius = 16;
+    panel.center = CGPointMake(CGRectGetMidX(a), CGRectGetMidY(a));
+    UIScrollView *scroll = [[UIScrollView alloc] initWithFrame:panel.bounds];
+    scroll.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    scroll.indicatorStyle = UIScrollViewIndicatorStyleWhite;
+    [panel addSubview:scroll];
+    panelLabels = [NSMutableDictionary dictionary];
+    panelTitles = [NSMutableDictionary dictionary];
+
+    UILabel *title = [UILabel new];
+    title.text = @"Điều khiển cảm ứng";
+    title.textColor = UIColor.whiteColor;
+    title.font = [UIFont boldSystemFontOfSize:18];
+    UILabel *hint = [UILabel new];
+    hint.text = @"Đổi là có hiệu lực ngay và được lưu lại. Nút đỏ (bắn) và nút bắn phụ: giữ rồi kéo để ngắm. "
+                @"Chạm góc trên bên trái để bật/tắt FPS. "
+                @"Chỉnh bố cục: kéo nút để dời chỗ, chọn nút rồi bấm − / + để đổi cỡ, Ẩn để giấu nút không dùng.";
+    hint.textColor = [UIColor colorWithWhite:1 alpha:.6];
+    hint.font = [UIFont systemFontOfSize:12];
+    hint.numberOfLines = 0;
+    UIStackView *buttons = [[UIStackView alloc] initWithArrangedSubviews:@[
+        [self panelButton:@"Chỉnh bố cục" action:@selector(startEditing)],
+        [self panelButton:@"Đóng" action:@selector(closeSettings)],
+    ]];
+    buttons.spacing = 12;
+    buttons.distribution = UIStackViewDistributionFillEqually;
+
+    BOOL haptics = haptic_wanted < 0 ? haptic_default() : haptic_wanted;
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[
+        title,
+        [self slider:@"Tốc độ xoay camera" tag:kTagLook value:look_speed() from:.25f to:4],
+        [self toggle:@"Camera kiểu trackpad (vuốt)" tag:kTagTrackpad value:trackpad],
+        [self toggle:@"Ngắm bằng con quay" tag:kTagGyro value:gyroOn],
+        [self slider:@"Độ nhạy con quay" tag:kTagGyroSpeed value:(float)rt_ios_gyro_speed() from:.25f to:4],
+        [self toggle:@"Đảo chiều con quay (lên/xuống)" tag:kTagGyroInvert value:gyroInvert],
+        [self slider:@"Cỡ nút" tag:kTagScale value:buttonScale from:.6f to:1.6f],
+        [self slider:@"Độ đậm nút" tag:kTagOpacity value:buttonOpacity from:.15f to:1],
+        [self toggle:@"Chạm để ngồi (bật/tắt)" tag:kTagCrouchToggle value:crouchToggle],
+        [self toggle:@"Rung khi bắn" tag:kTagHaptics value:haptics],
+        [self toggle:@"Hiện FPS" tag:kTagFPS value:!fpsHidden],
+        hint,
+        buttons,
+    ]];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 10;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [scroll addSubview:stack];
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:16],
+        [stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-16],
+        [stack.leadingAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.leadingAnchor constant:20],
+        [stack.trailingAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.trailingAnchor constant:-20],
+    ]];
+    [self addSubview:panel];
+    [panel layoutIfNeeded];
+    [self setNeedsRender];
+}
+- (void)closeSettings {
+    if (!panel) return;
+    [panel removeFromSuperview];
+    panel = nil; panelLabels = nil; panelTitles = nil;
+    [self setNeedsRender];
+}
+- (void)settingChanged:(UIControl *)sender {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    float v = [sender isKindOfClass:UISlider.class] ? ((UISlider *)sender).value : 0;
+    BOOL on = [sender isKindOfClass:UISwitch.class] && ((UISwitch *)sender).on;
+    switch (sender.tag) {
+    case kTagLook:
+        look_speed_value = v;
+        [d setObject:[NSString stringWithFormat:@"%.2f", v] forKey:@"P2TouchLook"];
+        break;
+    case kTagTrackpad: if (on != trackpad) [self toggleLookMode]; break;
+    case kTagGyro:
+        if (on) rt_ios_gyro_create();
+        if (on && !rt_ios_gyro_available()) { on = NO; ((UISwitch *)sender).on = NO; }   // pas de capteur
+        gyroOn = on;
+        [d setBool:on forKey:@"P2Gyro"];
+        break;
+    case kTagGyroSpeed:
+        rt_ios_gyro_set_speed(v);
+        [d setObject:[NSString stringWithFormat:@"%.2f", v] forKey:@"P2GyroSpeed"];
+        break;
+    case kTagGyroInvert: gyroInvert = on; [d setBool:on forKey:@"P2GyroInvert"]; break;
+    case kTagScale: buttonScale = v; [d setFloat:v forKey:@"P2TouchScale"]; [self invalidateLayout]; break;
+    case kTagOpacity: buttonOpacity = v; [d setFloat:v forKey:@"P2TouchOpacity"]; [self setNeedsRender]; break;
+    case kTagCrouchToggle: crouchToggle = on; [d setBool:on forKey:@"P2TouchCrouchToggle"]; [self invalidateLayout]; break;
+    case kTagHaptics: haptic_set(on); [d setBool:on forKey:haptics_key()]; break;
+    case kTagFPS:
+        fpsHidden = !on;
+        [d setBool:on forKey:@"P2ShowFPS"];
+        fps = 0; fpsAt = 0;
+        [self setNeedsRender];
+        break;
+    default: break;
+    }
+    if ([sender isKindOfClass:UISlider.class]) [self showValueOf:(UISlider *)sender];
+}
+
+// Nom d'un bouton dans l'éditeur.
+static NSString *action_label(Action action) {
+    BOOL l4d2 = !strcmp(rt_ios_current_game()->name, "l4d2");
+    switch (action) {
+    case RT_TOUCH_JUMP: return @"Nhảy";
+    case RT_TOUCH_CROUCH: return @"Ngồi";
+    case RT_TOUCH_USE: return @"Dùng / nhặt";
+    case RT_TOUCH_PAUSE: return @"Tạm dừng";
+    case RT_TOUCH_FIRE: return @"Bắn";
+    case RT_TOUCH_ALT_FIRE: return l4d2 ? @"Đẩy (chuột phải)" : @"Bắn phụ";
+    case RT_TOUCH_LOOK_MODE: return @"Kiểu camera";
+    case RT_TOUCH_FLAG_ERROR: return @"Báo lỗi tap";
+    case RT_TOUCH_RELOAD: return @"Nạp đạn";
+    case RT_TOUCH_SPRINT: return l4d2 ? @"Đi chậm (Shift)" : @"Chạy";
+    case RT_TOUCH_FLASHLIGHT: return @"Đèn pin";
+    case RT_TOUCH_WEAPON_PREV: return @"Vũ khí trước";
+    case RT_TOUCH_WEAPON_NEXT: return @"Vũ khí sau";
+    case RT_TOUCH_QUICKSAVE: return @"Lưu nhanh";
+    default: return @"Nút";
+    }
+}
+// Barre d'outils de l'éditeur, en haut au centre sous les petits boutons du haut.
+- (CGPoint)editBarCenter {
+    CGRect a = self.area;
+    return CGPointMake(CGRectGetMidX(a), CGRectGetMinY(a) + 100);
+}
+- (void)startEditing {
+    [self closeSettings];
+    [self releaseAll];
+    editing = YES; editSelected = -1; editTouch = nil; resetArmedAt = 0;
+    CGRect a = self.area;
+    CGFloat width = MIN(420, a.size.width - 220);
+    editBar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, 80)];
+    editBar.backgroundColor = [UIColor colorWithWhite:.07 alpha:.9];
+    editBar.layer.cornerRadius = 12;
+    editName = [[UILabel alloc] initWithFrame:CGRectMake(10, 4, width - 20, 24)];
+    editName.textColor = UIColor.whiteColor;
+    editName.font = [UIFont systemFontOfSize:13];
+    editName.textAlignment = NSTextAlignmentCenter;
+    editName.adjustsFontSizeToFitWidth = YES; editName.minimumScaleFactor = .7;
+    editName.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    [editBar addSubview:editName];
+    editMinus = [self panelButton:@"−" action:@selector(editSmaller)];
+    editPlus = [self panelButton:@"+" action:@selector(editBigger)];
+    editHide = [self panelButton:@"Ẩn" action:@selector(editToggleHidden)];
+    editReset = [self panelButton:@"Mặc định" action:@selector(editResetAll)];
+    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[
+        editMinus, editPlus, editHide, editReset, [self panelButton:@"Xong" action:@selector(stopEditing)]]];
+    row.spacing = 6;
+    row.distribution = UIStackViewDistributionFillEqually;
+    row.frame = CGRectMake(8, 32, width - 16, 40);
+    row.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    [editBar addSubview:row];
+    editBar.center = [self editBarCenter];
+    [self addSubview:editBar];
+    [editBar layoutIfNeeded];
+    [self updateEditBar];
+    [self invalidateLayout];   // boutons masqués affichés en transparence
+}
+- (void)stopEditing {
+    if (!editing) return;
+    [self saveOverrides];
+    [editBar removeFromSuperview];
+    editBar = nil; editName = nil; editMinus = editPlus = editHide = editReset = nil;
+    editing = NO; editSelected = -1; editTouch = nil;
+    [self invalidateLayout];
+}
+- (void)updateEditBar {
+    if (!editBar) return;
+    BOOL chosen = editSelected >= 0;
+    const rt_touch_override *o = chosen ? &overrides[editSelected] : NULL;
+    if (resetArmedAt && CACurrentMediaTime() - resetArmedAt < 3)
+        editName.text = @"Bấm Mặc định lần nữa để đưa mọi nút về chỗ cũ";
+    else if (chosen) {
+        int count;
+        const rt_touch_button *layout = rt_touch_layout(rt_ios_current_game()->layout, &count);
+        editName.text = [NSString stringWithFormat:@"%@ · cỡ %.1f×%@", action_label(layout[editSelected].action),
+                         o->scale > 0 ? o->scale : 1, o->hidden ? @" · đang ẩn" : @""];
+    } else editName.text = @"Chạm một nút để chọn, kéo để dời chỗ";
+    for (UIButton *b in @[editMinus, editPlus, editHide]) { b.enabled = chosen; b.alpha = chosen ? 1 : .4; }
+    [editHide setTitle:o && o->hidden ? @"Hiện" : @"Ẩn" forState:UIControlStateNormal];
+    [editReset setTitle:resetArmedAt ? @"Chắc chưa?" : @"Mặc định" forState:UIControlStateNormal];
+}
+- (void)editBegan:(CGPoint)p {
+    Button *b; [self layout:&b];
+    int i = [self buttonAt:p];
+    editSelected = i >= 0 ? b[i].index : -1;
+    if (i >= 0) editGrab = CGPointMake(b[i].at.x - p.x, b[i].at.y - p.y);
+    else editTouch = nil;   // à côté des boutons : rien à déplacer
+    resetArmedAt = 0;
+    [self updateEditBar];
+    [self setNeedsRender];
+}
+- (void)editMoved:(CGPoint)p {
+    if (editSelected < 0) return;
+    CGRect a = self.area;
+    rt_touch_override *o = &overrides[editSelected];
+    rt_touch_fraction(p.x + editGrab.x, p.y + editGrab.y, CGRectGetMinX(a), CGRectGetMinY(a), a.size.width, a.size.height,
+                      &o->fx, &o->fy);
+    o->moved = 1;
+    [self invalidateLayout];
+}
+- (void)editScale:(int)steps {
+    if (editSelected < 0) return;
+    overrides[editSelected].scale = rt_touch_step_scale(overrides[editSelected].scale, steps);
+    [self saveOverrides]; [self updateEditBar]; [self invalidateLayout];
+}
+- (void)editSmaller { [self editScale:-1]; }
+- (void)editBigger { [self editScale:1]; }
+- (void)editToggleHidden {
+    if (editSelected < 0) return;
+    overrides[editSelected].hidden = !overrides[editSelected].hidden;
+    [self saveOverrides]; [self updateEditBar]; [self invalidateLayout];
+}
+// Deux appuis en moins de 3 s : tout revient à la disposition d'origine.
+- (void)editResetAll {
+    CFTimeInterval now = CACurrentMediaTime();
+    if (resetArmedAt && now - resetArmedAt < 3) {
+        memset(overrides, 0, sizeof(overrides));
+        resetArmedAt = 0; editSelected = -1;
+        [self saveOverrides]; [self invalidateLayout];
+    } else {
+        resetArmedAt = now;
+        // Pas de second appui dans les 3 s : la barre reprend son texte.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            if (self->resetArmedAt != now) return;
+            self->resetArmedAt = 0;
+            [self updateEditBar];
+        });
+    }
+    [self updateEditBar];
+}
+// Enregistrement : un dictionnaire par jeu, une entrée par bouton modifié, sous
+// sa clé stable (rt_touch_button_key) ; x, y en fraction de la zone sûre.
+- (NSString *)overridesKey { return [NSString stringWithFormat:@"P2TouchLayout.%s", rt_ios_current_game()->name]; }
+- (void)loadOverrides {
+    memset(overrides, 0, sizeof(overrides));
+    NSDictionary *all = [NSUserDefaults.standardUserDefaults dictionaryForKey:[self overridesKey]];
+    rt_ios_layout layout = rt_ios_current_game()->layout;
+    for (int i = 0; i < MAX_BUTTONS && all; ++i) {
+        char key[32];
+        if (!rt_touch_button_key(layout, i, key, sizeof(key))) break;
+        NSDictionary *e = all[@(key)];
+        if (![e isKindOfClass:NSDictionary.class]) continue;
+        rt_touch_override *o = &overrides[i];
+        o->fx = clampf([e[@"x"] floatValue], 0, 1); o->fy = clampf([e[@"y"] floatValue], 0, 1);
+        o->scale = [e[@"s"] floatValue] > 0 ? clampf([e[@"s"] floatValue], .5f, 2) : 0;
+        o->moved = [e[@"m"] boolValue]; o->hidden = [e[@"h"] boolValue];
+    }
+}
+- (void)saveOverrides {
+    NSMutableDictionary *all = [NSMutableDictionary dictionary];
+    rt_ios_layout layout = rt_ios_current_game()->layout;
+    for (int i = 0; i < MAX_BUTTONS; ++i) {
+        char key[32];
+        if (!rt_touch_button_key(layout, i, key, sizeof(key))) break;
+        const rt_touch_override *o = &overrides[i];
+        if (!o->moved && !o->hidden && (o->scale <= 0 || o->scale == 1)) continue;
+        all[@(key)] = @{@"x": @(o->fx), @"y": @(o->fy), @"s": @(o->scale), @"m": @(o->moved != 0), @"h": @(o->hidden != 0)};
+    }
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    if (all.count) [d setObject:all forKey:[self overridesKey]];
+    else [d removeObjectForKey:[self overridesKey]];
 }
 @end
 

@@ -117,3 +117,46 @@ RT_CHECK(ios_touch_layout_portal2_unchanged) {
         assert(fabs(cx - old[i].cx) < .01 && fabs(cy - old[i].cy) < .01 && fabs(b[i].size - old[i].size) < .01);
     }
 }
+
+// Éditeur de disposition : sans réglage, la disposition d'origine ; un bouton
+// déplacé ou agrandi reste entier dans la zone ; clés stables et uniques.
+RT_CHECK(ios_touch_layout_player_overrides) {
+    for (int layout = RT_IOS_LAYOUT_PORTAL2; layout <= RT_IOS_LAYOUT_HL2; ++layout) {
+        int n;
+        const rt_touch_button *b = rt_touch_layout((rt_ios_layout)layout, &n);
+        char keys[16][32];
+        for (int i = 0; i < n; ++i) {
+            assert(rt_touch_button_key((rt_ios_layout)layout, i, keys[i], sizeof(keys[i])));
+            for (int j = 0; j < i; ++j) assert(strcmp(keys[i], keys[j]));
+            for (size_t a = 0; a < sizeof(areas) / sizeof(*areas); ++a) {
+                double x = areas[a].x, y = areas[a].y, w = areas[a].w, h = areas[a].h, cx, cy, ox, oy, s;
+                rt_touch_place(&b[i], x, y, w, h, &ox, &oy);
+                rt_touch_place_custom(&b[i], NULL, 1, x, y, w, h, &cx, &cy, &s);
+                assert(fabs(cx - ox) < 1e-9 && fabs(cy - oy) < 1e-9 && fabs(s - b[i].size) < 1e-9);
+                // Au coin, deux fois plus gros : repoussé à l'intérieur.
+                rt_touch_override o = {1, 1, 2, 1, 0};
+                rt_touch_place_custom(&b[i], &o, 1, x, y, w, h, &cx, &cy, &s);
+                assert(fabs(s - fmin(140, b[i].size * 2)) < 1e-9);
+                assert(cx + s / 2 <= x + w + 1e-9 && cy + s / 2 <= y + h + 1e-9 && cx - s / 2 >= x - 1e-9);
+                // Aller-retour fraction -> centre au milieu de la zone.
+                float fx, fy;
+                rt_touch_fraction(x + w * .4, y + h * .6, x, y, w, h, &fx, &fy);
+                o = (rt_touch_override){fx, fy, 0, 1, 0};
+                rt_touch_place_custom(&b[i], &o, .8, x, y, w, h, &cx, &cy, &s);
+                assert(fabs(cx - (x + w * .4)) < 1e-3 && fabs(cy - (y + h * .6)) < 1e-3);
+                assert(fabs(s - fmax(24, b[i].size * .8)) < 1e-9);
+            }
+        }
+        assert(!rt_touch_button_key((rt_ios_layout)layout, n, keys[0], sizeof(keys[0])));
+        assert(!rt_touch_button_key((rt_ios_layout)layout, -1, keys[0], sizeof(keys[0])));
+    }
+    // Portal 2 : deux tirs bleus, deux orange (rangs .1).
+    char key[32];
+    assert(rt_touch_button_key(RT_IOS_LAYOUT_PORTAL2, 0, key, sizeof(key)) && !strcmp(key, "fire"));
+    assert(rt_touch_button_key(RT_IOS_LAYOUT_PORTAL2, 2, key, sizeof(key)) && !strcmp(key, "fire.1"));
+    assert(rt_touch_button_key(RT_IOS_LAYOUT_PORTAL2, 3, key, sizeof(key)) && !strcmp(key, "alt_fire.1"));
+    assert(rt_touch_button_key(RT_IOS_LAYOUT_HL2, 0, key, sizeof(key)) && !strcmp(key, "fire"));
+    // Crans de -/+ : pas de 0,1, bornés à [0,5 ; 2].
+    assert(fabsf(rt_touch_step_scale(0, 1) - 1.1f) < 1e-6f && fabsf(rt_touch_step_scale(1, -3) - .7f) < 1e-6f);
+    assert(fabsf(rt_touch_step_scale(1.95f, 1) - 2) < 1e-6f && fabsf(rt_touch_step_scale(.55f, -1) - .5f) < 1e-6f);
+}
