@@ -241,6 +241,12 @@ void rt_foreign_thread_detach(void){
     pthread_setspecific(foreign_key,NULL);
     foreign_release(t);
 }
+// Whether rt_threads_destroy can run: no foreign host thread attached (an
+// audio callback, a coroutine left suspended) and no guest worker still running.
+int rt_threads_quiescent(void) {
+    for(Thread *t=threads;t;t=t->next)if(t->foreign || (!t->joined && !t->finished))return 0;
+    return 1;
+}
 void rt_threads_destroy(void) {
     // Refuse to unmap a CPU or TLS while a native worker can still access it.
     for(Thread *t=threads;t;t=t->next){

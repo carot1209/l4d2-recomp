@@ -568,6 +568,7 @@ void rt_threads_destroy(void);
 // aussi fait automatiquement à la sortie du thread hôte (threads.c).
 CPU *rt_foreign_thread_attach(void);
 void rt_foreign_thread_detach(void);
+int rt_threads_quiescent(void);
 
 int rt_futex(CPU *c,uint32_t address,uint32_t operation,uint32_t value,uint32_t timeout);
 // Fournisseurs de shims supplémentaires : chaque fichier runtime s'enregistre

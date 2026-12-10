@@ -127,6 +127,10 @@ int main(int argc, char **argv) {
     fprintf(stderr, "entering recompiled %s main at %#x\n", program_name, entry);
     int result = (int32_t)rt_invoke(&cpu, entry, args, 3);
     fprintf(stderr, "%s main returned %d\n", program_name, result);
-    rt_destroy();
+    // A host thread still inside the runtime (audio callback, suspended
+    // coroutine) would fault on unmapped guest memory: the process is ending,
+    // so leave the runtime to the OS instead of tearing it down under it.
+    if (rt_threads_quiescent()) rt_destroy();
+    else fprintf(stderr, "%s: threads still attached, skipping runtime teardown\n", program_name);
     return result;
 }
