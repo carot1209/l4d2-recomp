@@ -380,10 +380,38 @@ index 25d2d74..5d9e309 100644
          #if 0
          pixel_thirdscale(pixels, &half, width, height, GL_RGBA, GL_UNSIGNED_BYTE);
 diff --git a/src/gl/texture_params.c b/src/gl/texture_params.c
-index 96e0720..7eade69 100644
+index 96e0720..128a0c2 100644
 --- a/src/gl/texture_params.c
 +++ b/src/gl/texture_params.c
-@@ -861,7 +861,7 @@ void realize_textures(int drawing) {
+@@ -843,6 +843,27 @@ void realize_1texture(GLenum target, int wantedTMU, gltexture_t* tex, glsampler_
+         gles_glTexParameteri(target, GL_TEXTURE_WRAP_T, param);
+         tex->actual.wrap_t=param;
+     }
++    // iOS (L4D2) : comparaison de profondeur des cartes d'ombre (lampe torche),
++    // gardée par samplerParameterfv mais jamais transmise : sans elle, un
++    // sampler2DShadow d'OpenGL ES 3 rend une valeur indéfinie.
++    if(hardext.esversion>1 && (tex->actual.compare!=sampler->compare || (sampler->compare && tex->actual.func!=sampler->func))) {
++        if(wantedTMU==-1) {
++            realize_textures(0);
++            gltexture_t *bound = glstate->texture.bound[TMU][ENABLED_TEX2D];
++            oldtex = bound->glname;
++            if (oldtex!=tex->glname) gles_glBindTexture(GL_TEXTURE_2D, tex->glname);
++            wantedTMU=-2;
++        }
++        if(glstate->gleshard->active!=TMU) {
++            glstate->gleshard->active = TMU;
++            gles_glActiveTexture(GL_TEXTURE0+TMU);
++        }
++        gles_glTexParameteri(target, GL_TEXTURE_COMPARE_MODE, sampler->compare?sampler->compare:GL_NONE);
++        if(sampler->compare)
++            gles_glTexParameteri(target, GL_TEXTURE_COMPARE_FUNC, sampler->func?sampler->func:GL_LEQUAL);
++        tex->actual.compare=sampler->compare;
++        tex->actual.func=sampler->func;
++    }
+     if(wantedTMU==-2) {
+         if (oldtex!=tex->glname) gles_glBindTexture(GL_TEXTURE_2D, oldtex);
+     }
+@@ -861,7 +882,7 @@ void realize_textures(int drawing) {
  #endif
      for (int i=0; i<glstate->bound_changed; i++) {
          // get highest priority texture unit
