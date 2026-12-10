@@ -988,6 +988,21 @@ void rt_ios_gl_swap_window(SDL_Window *window) {
         CFTimeInterval now = CACurrentMediaTime();
         double interval = rt_ios_memory_high() ? 0.5 : 5.0;
         if (now - last_mem >= interval) { last_mem = now; rt_ios_log_memory("frame"); }
+        // Cadence moyenne et pire image toutes les 10 s, sans P2_FRAME_LOG (qui
+        // demande une variable d'environnement, hors de portée sur l'appareil).
+        static CFTimeInterval window_start, previous;
+        static unsigned long window_frames;
+        static double worst;
+        if (previous > 0 && now - previous > 2.0) window_start = 0;   // chargement ou pause : nouvelle fenêtre
+        else if (previous > 0 && now - previous > worst) worst = now - previous;
+        previous = now;
+        if (window_start <= 0) { window_start = now; window_frames = 0; worst = 0; }
+        ++window_frames;
+        if (now - window_start >= 10.0) {
+            fprintf(stderr, "[ios] fps: %.1f over %.0f s, worst frame %.0f ms, cap %d\n",
+                    window_frames / (now - window_start), now - window_start, worst * 1000.0, rt_ios_max_fps());
+            window_start = now; window_frames = 0; worst = 0;
+        }
     }
     rt_ios_draws_frame_end();
     gl4es_pre_swap();
