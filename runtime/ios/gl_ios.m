@@ -143,7 +143,7 @@ static void shader_source(GLuint shader, GLsizei count, const GLchar *const *str
         }
     }
     const GLchar *one = converted ? converted : joined;
-    const char *dump = RT_IOS_DEBUG_BUILD ? getenv("P2_IOS_SHADER_DUMP") : NULL;   // dossier : un fichier par source
+    const char *dump = getenv("P2_IOS_SHADER_DUMP");   // dossier : un fichier par source (main_ios.c : Documents/shader-dump)
     if (dump && *dump) {
         static int counter;
         char path[1024];

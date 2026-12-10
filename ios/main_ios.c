@@ -162,6 +162,18 @@ int main(int argc, char **argv) {
         snprintf(documents, sizeof(documents), "%s/Documents", getenv("HOME"));
         mkdir(documents, 0755);
         read_autoexec_file(documents);
+        // Documents/shader-dump (dossier créé par le joueur, facultatif) :
+        // shaders du jeu écrits tels que reçus (runtime/gl.c, *_in.glsl) et
+        // tels que compilés (gl_ios.m, *_fs/_vs.glsl), avec l'étiquette de
+        // togl (« ps-file … ps-combo … ») gardée par gl4es (LIBGL_COMMENTS).
+        char dump[PATH_MAX]; struct stat dump_st;
+        snprintf(dump, sizeof(dump), "%s/shader-dump", documents);
+        if (!stat(dump, &dump_st) && S_ISDIR(dump_st.st_mode)) {
+            setenv("P2_SHADER_DUMP", dump, 0);
+            setenv("P2_IOS_SHADER_DUMP", dump, 0);
+            setenv("LIBGL_COMMENTS", "1", 0);
+            fprintf(stderr, "[ios] shaders écrits dans %s\n", dump);
+        }
         static const struct { const char *option, *folder; int create; } defaults[] = {
             {"--user-dir", NULL, 1}, {"--images", "prep", 0},
             {"--game-dir", "game", 0}, {"--linux-root", "linux", 0}};

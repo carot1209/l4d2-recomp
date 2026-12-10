@@ -23,6 +23,7 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define GL_SYNC_KIND 0x474c5359u  // 'GLSY'
 // ARB_map_buffer_range (gl3.h, absent de glext.h).
@@ -757,6 +758,20 @@ int rt_gl_manual_glShaderSourceARB(CPU *c, void *fn) {
         uint32_t text = R32(list + 4 * (uint32_t)i);
         int32_t length = lengths ? (int32_t)R32(length_list + 4 * (uint32_t)i) : -1;
         host[i] = length >= 0 ? rt_gl_in(c, text, (uint64_t)length, 0) : rt_guest_cstr(c, text);
+    }
+    // P2_SHADER_DUMP=<dossier> : source reçue du jeu (togl), un fichier par
+    // appel, avant toute conversion (gl4es sur iOS) ; diagnostic de rendu.
+    const char *dump = getenv("P2_SHADER_DUMP");
+    if (dump && *dump) {
+        static int counter;
+        char path[1024];
+        snprintf(path, sizeof(path), "%s/%05d_in.glsl", dump, counter++);
+        FILE *f = fopen(path, "w");
+        for (int32_t i = 0; f && i < count; ++i) {
+            int32_t length = lengths ? lengths[i] : -1;
+            fwrite(host[i], 1, length >= 0 ? (size_t)length : strlen(host[i]), f);
+        }
+        if (f) fclose(f);
     }
     ((F)fn)(shader, count, host, lengths);
     free(host);
